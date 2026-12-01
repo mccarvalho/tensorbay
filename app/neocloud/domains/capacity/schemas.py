@@ -38,6 +38,7 @@ class ListedAvailability(BaseModel):
     """One line of the Capacity page's availability list that matches the requested platform."""
 
     site: str
+    supplier: str | None = None
     gpu_model: str
     cooling: str | None = None
     available_from: date | None = None  # null = immediate

@@ -110,3 +110,12 @@ async def test_capacity_check_counts_the_availability_list(client: AsyncClient):
     vr = (await client.get("/v1/capacity/check", params={"gpu_model": "VR200", "quantity": 1152})).json()
     assert vr["listed_later"] == 16 * 72 and vr["status"] == "PARTIALLY_AVAILABLE"
     assert vr["listed"][0]["racks"] == 16
+
+
+async def test_supplier_is_stored_shown_in_checks_and_kept_out_of_the_customer_text(client: AsyncClient):
+    o = (await client.post(V1, json={"gpu_model": "A100", "site": "Chicago, US", "supplier": "Oracle", "available_qty": 1400})).json()
+    assert o["supplier"] == "Oracle"
+    assert (await client.patch(f"{V1}/{o['id']}", json={"supplier": "Oracle Cloud"})).json()["supplier"] == "Oracle Cloud"
+    chk = (await client.get("/v1/capacity/check", params={"gpu_model": "A100", "quantity": 8})).json()
+    assert chk["listed"][0]["supplier"] == "Oracle Cloud"
+    assert "Oracle" not in (await client.get(f"{V1}/text")).json()["text"]

@@ -120,6 +120,8 @@ class AvailabilityOffer(Base, UUIDMixin, AuditMixin):
     cooling: Mapped[str | None] = mapped_column(String(8), nullable=True)  # AIR | LIQUID
     quantity_unit: Mapped[str] = mapped_column(String(8), nullable=False, default="GPUS")  # GPUS | RACKS
     site: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Who provides the capacity (Oracle, Kona...). Internal: not in the text sent to customers.
+    supplier: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     available_from: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     total_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
     available_qty: Mapped[int] = mapped_column(Integer, nullable=False)

@@ -9,7 +9,7 @@ import { useToast, errMessage } from './toast';
 import { DataTable, EmptyState, ErrorState, Modal, Spinner, type Column } from './ui';
 
 export interface Offer {
-  id: string; gpu_model: string; cooling: 'AIR' | 'LIQUID' | null; quantity_unit: 'GPUS' | 'RACKS'; site: string;
+  id: string; gpu_model: string; cooling: 'AIR' | 'LIQUID' | null; quantity_unit: 'GPUS' | 'RACKS'; site: string; supplier: string | null;
   available_from: string | null; total_qty: number | null; available_qty: number;
   price_per_gpu_hour: string | null; currency: string; notes: string | null;
   rates: Array<{ term_months: number; upfront_pct: string | number; price_per_gpu_hour: string | number }>;
@@ -59,6 +59,7 @@ export default function AvailabilityList() {
     { key: 'w', header: 'Available from', render: (o) => <span className={o.available_from ? '' : 'text-emerald-300'}>{when(o.available_from)}</span> },
     { key: 'm', header: 'GPU model', render: (o) => <span className="font-medium text-white">{model(o)}</span> },
     { key: 's', header: 'Site', render: (o) => o.site },
+    { key: 'sup', header: 'Supplier', render: (o) => o.supplier ?? <span className="text-grape-soft">—</span> },
     { key: 't', header: 'Total', className: 'text-right', render: (o) => (o.total_qty != null ? `${n(o.total_qty)} ${unit(o)}` : '—') },
     { key: 'a', header: 'Available now', className: 'text-right', render: (o) => <span className="font-semibold text-cyan">{n(o.available_qty)} {unit(o)}</span> },
     { key: 'p', header: 'Price / GPU-hour', className: 'text-right', render: (o) => priceText(o) ?? <span className="text-grape-soft">on request</span> },
@@ -92,9 +93,10 @@ export default function AvailabilityList() {
 
 function OfferModal({ offer, onClose, onSaved }: { offer: Offer | null; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
+  const suppliers = useQuery({ queryKey: ['suppliers', 'lite'], queryFn: () => api.get<Array<{ id: string; name: string }>>('/v1/suppliers?limit=200') });
   const [f, setF] = useState({
     gpu_model: offer?.gpu_model ?? '', cooling: offer?.cooling ?? '', quantity_unit: offer?.quantity_unit ?? 'GPUS',
-    site: offer?.site ?? '', month: offer?.available_from?.slice(0, 7) ?? '',
+    site: offer?.site ?? '', supplier: offer?.supplier ?? '', month: offer?.available_from?.slice(0, 7) ?? '',
     total_qty: offer?.total_qty != null ? String(offer.total_qty) : '', available_qty: offer ? String(offer.available_qty) : '',
     price: offer?.price_per_gpu_hour != null ? String(Number(offer.price_per_gpu_hour)) : '', notes: offer?.notes ?? '',
   });
@@ -102,7 +104,7 @@ function OfferModal({ offer, onClose, onSaved }: { offer: Offer | null; onClose:
   const save = useMutation({
     mutationFn: () => {
       const body = {
-        gpu_model: f.gpu_model.trim(), cooling: f.cooling || null, quantity_unit: f.quantity_unit, site: f.site.trim(),
+        gpu_model: f.gpu_model.trim(), cooling: f.cooling || null, quantity_unit: f.quantity_unit, site: f.site.trim(), supplier: f.supplier.trim() || null,
         available_from: f.month ? `${f.month}-01` : null, total_qty: f.total_qty === '' ? null : Number(f.total_qty),
         available_qty: Number(f.available_qty), price_per_gpu_hour: f.price === '' ? null : f.price, notes: f.notes.trim() || null,
       };
@@ -126,6 +128,10 @@ function OfferModal({ offer, onClose, onSaved }: { offer: Offer | null; onClose:
               <option value="GPUS">GPUs</option><option value="RACKS">Racks</option></select></div>
           <div><label className="label" htmlFor="av_site">Site</label>
             <input id="av_site" className="input" required value={f.site} onChange={set('site')} placeholder="Brazil, Chicago US…" /></div>
+          <div><label className="label" htmlFor="av_supplier">Supplier</label>
+            <input id="av_supplier" className="input" list="av-suppliers" value={f.supplier} onChange={set('supplier')} placeholder="Oracle, Kona…" />
+            <datalist id="av-suppliers">{(suppliers.data ?? []).map((s) => <option key={s.id} value={s.name} />)}</datalist>
+            <span className="text-xs text-grape-soft">Internal: not in the text sent to customers</span></div>
           <div><label className="label" htmlFor="av_month">Available from (month)</label>
             <input id="av_month" className="input" type="month" value={f.month} onChange={set('month')} />
             <span className="text-xs text-grape-soft">Blank = immediate</span></div>

@@ -107,7 +107,7 @@ interface CapacityCheck {
   status: AvailabilityStatus;
   listed_now: number;
   listed_later: number;
-  listed: Array<{ site: string; gpu_model: string; cooling: string | null; available_from: string | null; gpus: number; racks: number | null }>;
+  listed: Array<{ site: string; supplier: string | null; gpu_model: string; cooling: string | null; available_from: string | null; gpus: number; racks: number | null }>;
 }
 
 const listedWhen = (d: string | null) => {
@@ -618,7 +618,7 @@ function CapacityCheckPanel({ gpuModel, quantity }: { gpuModel: string; quantity
               {q.data.listed.map((x, i) => (
                 <li key={i}>
                   <span className="text-white">{x.gpu_model}{x.cooling ? ` · ${x.cooling === 'AIR' ? 'Air' : 'Liquid'}` : ''}</span>
-                  {' '}{x.racks != null ? `${num(x.racks)} racks (${num(x.gpus)} GPUs)` : `${num(x.gpus)} GPUs`} · {x.site} · {listedWhen(x.available_from)}
+                  {' '}{x.racks != null ? `${num(x.racks)} racks (${num(x.gpus)} GPUs)` : `${num(x.gpus)} GPUs`} · {x.site}{x.supplier ? ` (${x.supplier})` : ''} · {listedWhen(x.available_from)}
                 </li>
               ))}
             </ul>

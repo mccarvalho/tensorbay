@@ -126,7 +126,7 @@ async def listed_availability(session: AsyncSession, gpu_model: str) -> list[Lis
             continue
         racks = o.available_qty if o.quantity_unit == "RACKS" else None
         out.append(ListedAvailability(
-            site=o.site, gpu_model=o.gpu_model, cooling=o.cooling, available_from=o.available_from,
+            site=o.site, supplier=o.supplier, gpu_model=o.gpu_model, cooling=o.cooling, available_from=o.available_from,
             gpus=o.available_qty * GPUS_PER_RACK if racks is not None else o.available_qty, racks=racks,
         ))
     out.sort(key=lambda x: (x.available_from is not None, x.available_from or date.min, x.site))

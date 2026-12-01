@@ -32,6 +32,7 @@ class OfferBase(BaseModel):
     cooling: Literal["AIR", "LIQUID"] | None = None
     quantity_unit: Literal["GPUS", "RACKS"] = "GPUS"
     site: str = Field(..., min_length=1, max_length=255)
+    supplier: str | None = Field(default=None, max_length=255)
     available_from: date | None = None  # null = immediate; stored as the 1st of the month
     total_qty: int | None = Field(default=None, ge=0)
     available_qty: int = Field(..., ge=0)
@@ -54,6 +55,7 @@ class OfferUpdate(BaseModel):
     cooling: Literal["AIR", "LIQUID"] | None = None
     quantity_unit: Literal["GPUS", "RACKS"] | None = None
     site: str | None = Field(default=None, min_length=1, max_length=255)
+    supplier: str | None = Field(default=None, max_length=255)
     available_from: date | None = None
     total_qty: int | None = Field(default=None, ge=0)
     available_qty: int | None = Field(default=None, ge=0)
@@ -120,7 +122,9 @@ def _rate_lines(tiers: list[RateTier]) -> list[str]:
 
 
 def render_text(offers: list[AvailabilityOffer], rates: dict[str, list[RateTier]] | None = None) -> str:
-    """The list in the form sales sends to customers, prices included where they are set."""
+    """The list in the form sales sends to customers, prices included where they are set.
+
+    The supplier is internal and is left out on purpose."""
     groups: dict[date | None, list[AvailabilityOffer]] = {}
     for o in sorted(offers, key=lambda x: (x.available_from or date.min, x.gpu_model, x.site)):
         groups.setdefault(o.available_from, []).append(o)

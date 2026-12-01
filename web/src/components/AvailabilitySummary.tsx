@@ -100,7 +100,7 @@ export default function AvailabilitySummary() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-left text-xs text-grape-soft">
-                      <th className="py-1 pr-3 font-normal">GPU model</th><th className="py-1 pr-3 font-normal">Site</th>
+                      <th className="py-1 pr-3 font-normal">GPU model</th><th className="py-1 pr-3 font-normal">Site</th><th className="py-1 pr-3 font-normal">Supplier</th>
                       <th className="py-1 pr-3 text-right font-normal">Total</th><th className="py-1 pr-3 text-right font-normal">Available</th>
                       <th className="py-1 text-right font-normal">Price / GPU-hour</th>
                     </tr>
@@ -110,6 +110,7 @@ export default function AvailabilitySummary() {
                       <tr key={o.id} className="border-t border-white/5">
                         <td className="py-1.5 pr-3 font-medium text-white">{model(o)}</td>
                         <td className="py-1.5 pr-3">{o.site}</td>
+                        <td className="py-1.5 pr-3">{o.supplier ?? <span className="text-grape-soft">—</span>}</td>
                         <td className="py-1.5 pr-3 text-right">{o.total_qty != null ? `${n(o.total_qty)} ${unit(o)}` : '—'}</td>
                         <td className="py-1.5 pr-3 text-right font-semibold text-cyan">{n(o.available_qty)} {unit(o)}</td>
                         <td className="py-1.5 text-right">

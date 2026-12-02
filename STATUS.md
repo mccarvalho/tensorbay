@@ -1,6 +1,84 @@
-# NeoCloud — Status & What To Do When You're Back
+# NeoCloud — Status
 
-_Last updated: 2026-10-17 (autonomous session while you were away)_
+_Last updated: 2026-12-01_
+
+## Current state (2026-12-01)
+
+Both environments run the same release: API image `f8c7d82`, Alembic head `f4a5b6c7d8e9`.
+
+| | Dev | Prod |
+|---|---|---|
+| Web | https://dev.crm.tensorbay.io | https://crm.tensorbay.io |
+| AWS account | 369607683065 | 104005344884 |
+| ECS | `neocloud-dev-cluster` / `neocloud-dev-api` | `neocloud-prod-cluster` / `neocloud-prod-api` |
+| Logs | `/neocloud-dev/ecs/api` | `/neocloud-prod/ecs/api` |
+
+Rule: everything goes to dev first; prod only after explicit approval.
+
+### Features added since the October notes below
+
+**Sales pipeline**
+- 5 macro stages with substages (deal stores only the substage), departments, inventory-lane view, On Hold / Lost.
+  Commission trigger = Won / Support & SLA / Renewal. `escrow_required=false` skips the Payment substages.
+- "+ New Opportunity" also from Customers and Leads. Wide two-column opportunity form.
+- Availability summary on the pipeline page and a "View availability" modal (`components/AvailabilitySummary.tsx`).
+- Capacity Check (opportunity form) counts stock, supply orders **and** the availability list
+  (immediate lines = available now; dated lines = coming), with site, supplier and month.
+
+**Commercial rules**
+- GPU quantities in multiples of 8 (whole servers) on create/edit (older deals still list).
+- Minimum order 32 servers (256 GPUs). Below it: `min_order_status=PENDING`, cannot pass Proposal/PoC and no
+  MSA / Order Form / Escrow / Contract until an admin approves (`POST /v1/sales/opportunities/{id}/approve-minimum`).
+  An admin saving a small order approves it; changing the quantity asks again. Pre-existing small deals were grandfathered.
+- Rate card (`rate_card` table, `GET /v1/pricing/rate-card`, admin-only `PATCH`): B300 / B200 / GB300 at 36 and 60
+  months with 35% / 65% upfront, VR200 at 36 / 60 months with 40%. The opportunity form shows the list price and can fill the MRR.
+
+**Availability list** (Capacity page, `capacity_availability`, `/v1/capacity/availability`)
+- GPU model, cooling, GPUs or racks, site, **supplier**, month (blank = immediate), total, available, optional price override.
+- "Copy as text" (`/v1/capacity/availability/text`) gives the customer-facing list with rate-card prices.
+  The supplier is internal and is **not** in that text.
+- Official list loaded 2026-12-01 (dev and prod). Backup of the previous prod list:
+  `~/Desktop/prod_availability_backup_2026-12-01.json.txt`.
+
+**Documents** (`app/neocloud/domains/documents/`)
+- MSA, Schedule A Order Form, Schedule D-1 Escrow and NDA are the **V4 standard forms filled in**, never rewritten
+  (templates in S3 `kb/templates/`, loaded with `app/scripts/ingest_kb.py`). Proposal / PoC / LOI / Acceptance /
+  Contract are AI drafts (Bedrock Nova 2 Lite) rendered to DOCX.
+- Platform, Quantity (with CPUs), Per node/rack, Compute fabric and Storage come from `gpu_specs.py`, which mirrors
+  the TensorBay spec sheets in `KB TensorBay/GPU-Specs` (`tests/test_gpu_specs.py` checks every figure against the
+  PDFs when `TB_GPU_SPECS` is set). GB300 has no sheet yet and falls back to the model. `node_spec` on the
+  opportunity overrides the line.
+- Everything filled from CRM data is **bold**. Dates in documents are MM/DD/YYYY (UI too, `web/src/dates.ts`).
+- Delivery & Payment fields on the opportunity (first/latest delivery, upfront %, payment structure A–D);
+  rate reconciled so GPUs × hours × rate = Committed Value.
+- Files go to Google Drive `Clients/<customer>/<YYYY-MM-short name>/<doc type>/`. Folder creation is serialized
+  (Postgres advisory lock + in-process lock), so documents generated together share one folder; if duplicates
+  exist the oldest is used.
+- Customer Order Form intake link (`/intake/:token`, 14 days, single use) with an e-mail alert to the deal owner.
+
+**UI**
+- Modals render in a portal (always above the header), have an opaque background and close only with X / Cancel / Esc.
+
+### Deploying (what was done for each release)
+1. Push `main` → CD builds the dev API image (tag = full commit SHA) and deploys dev web.
+2. Dev migration: one-off ECS `run-task` with command `alembic upgrade head` and `EMAIL_SYNC_ENABLED=false`.
+3. Prod API: `crane copy` the dev image to prod ECR `:latest` and `:<sha7>` (check the digests match), run the
+   migration the same way in prod, then `aws ecs update-service --force-new-deployment`.
+4. Prod web: `npm run build` with `VITE_ENVIRONMENT=prod VITE_AI_DOCS=1` and the prod Cognito domain/client,
+   check `dist/` has no dev references, `s3 sync` to `neocloud-prod-web` (assets immutable, `index.html` no-cache),
+   CloudFront invalidation on `E2EWEX6G3O7NMX`.
+
+### Open items
+- Lead attribution: leads carry only a channel (`source`); no UTM / campaign is captured yet.
+- Foxgaroo opportunity MRR in prod (~US$ 67 per GPU-hour) looks wrong.
+- Claude on Bedrock blocked by the Marketplace payment instrument; Nova 2 Lite is used meanwhile.
+- Dev and prod Drive roots share the "CRM TensorBay" folder; old `[E2E]` duplicates remain in dev.
+- GB300 spec sheet missing; multi-tranche Order Forms not modelled (single tranche row).
+- VR200 racks are counted as 72 GPUs in the capacity check; confirm.
+
+---
+
+# Earlier notes (2026-10-17)
 
 ## TL;DR — the full application is live
 

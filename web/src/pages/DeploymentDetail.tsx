@@ -171,10 +171,10 @@ function Checklist({ d, canWrite, onChange }: { d: Detail; canWrite: boolean; on
                         {m.status === 'BLOCKED' && <span className="block text-xs text-flamingo">Blocked: {m.blocked_reason || 'no reason given'}</span>}
                       </td>
                       <td className="py-2 pr-3">{canWrite
-                        ? <input className="input w-36 py-1 text-sm" aria-label={`Owner of ${m.name}`} defaultValue={m.owner ?? ''} onBlur={(e) => { if (e.target.value !== (m.owner ?? '')) save(m, { owner: e.target.value || null }); }} />
+                        ? <input className="input w-44 py-1 text-sm" aria-label={`Owner of ${m.name}`} defaultValue={m.owner ?? ''} onBlur={(e) => { if (e.target.value !== (m.owner ?? '')) save(m, { owner: e.target.value || null }); }} />
                         : (m.owner ?? '—')}</td>
                       <td className="py-2 pr-3">{canWrite ? (
-                        <select className="input py-1 text-sm" aria-label={`Status of ${m.name}`} value={m.status}
+                        <select className="input w-36 min-w-[9rem] py-1 text-sm" aria-label={`Status of ${m.name}`} value={m.status}
                           onChange={(e) => {
                             const status = e.target.value;
                             if (status === 'BLOCKED') { const why = prompt('What is blocking this step?') ?? ''; save(m, { status, blocked_reason: why || null }); } else save(m, { status });
@@ -183,7 +183,7 @@ function Checklist({ d, canWrite, onChange }: { d: Detail; canWrite: boolean; on
                       ) : <Badge tone={STATUS_TONE[m.status] ?? 'neutral'}>{label(MILESTONE_STATUS, m.status)}</Badge>}</td>
                       {(['planned_date', 'forecast_date', 'actual_date'] as const).map((k) => (
                         <td key={k} className="py-2 pr-3">{canWrite
-                          ? <DateInput className="input w-32 py-1 text-sm" aria-label={`${k.replace('_date', '')} date of ${m.name}`} value={m[k]} onChange={(e) => { if ((e.target.value || null) !== m[k]) save(m, { [k]: e.target.value || null }); }} />
+                          ? <DateInput className="input w-40 min-w-[10rem] py-1 text-sm" aria-label={`${k.replace('_date', '')} date of ${m.name}`} value={m[k]} onChange={(e) => { if ((e.target.value || null) !== m[k]) save(m, { [k]: e.target.value || null }); }} />
                           : (fmtDate(m[k]) || '—')}</td>
                       ))}
                       <td className="py-2 text-right">{canWrite && m.code !== 'RFS' && (

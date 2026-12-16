@@ -14,6 +14,9 @@ def mask_order(out: schemas.SupplyOrderRead, user: CurrentUser) -> schemas.Suppl
         out.unit_price_per_server = None
         out.total_value = None
         out.payment_terms = None
+    if not user.has_permission(Permission.SUPPLIER_READ):  # supplier identity is internal
+        out.supplier_id = None
+        out.supplier_quote = None
     return out
 
 

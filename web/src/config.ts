@@ -12,6 +12,10 @@ export const config = {
     (import.meta.env.VITE_ENVIRONMENT as string | undefined) ??
     ((import.meta.env.VITE_COGNITO_DOMAIN ?? '').includes('prod') ? 'prod' : 'dev'),
 
+  // The screens that no process uses today (reservations, SKU catalog, structured contracts) stay out of the
+  // menu. Set VITE_SHOW_LEGACY=1 to bring them back; nothing was deleted.
+  showLegacy: import.meta.env.VITE_SHOW_LEGACY === '1',
+
   // Same-origin by default: the SPA is served by CloudFront, which also proxies
   // /v1/*, /health, /docs to the ALB. This keeps every request same-origin HTTPS
   // (no mixed-content, no CORS). Override with VITE_API_BASE_URL for local dev

@@ -1,6 +1,7 @@
 // What sales can offer now and by month, per GPU model and site, with an optional price per GPU-hour.
 // "Copy as text" gives the list in the format sent to customers (prices included where set).
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { hasPermission } from '../permissions';
@@ -11,7 +12,7 @@ import { DataTable, EmptyState, ErrorState, Modal, Spinner, type Column } from '
 export interface Offer {
   id: string; gpu_model: string; cooling: 'AIR' | 'LIQUID' | null; quantity_unit: 'GPUS' | 'RACKS'; site: string; supplier: string | null;
   available_from: string | null; total_qty: number | null; available_qty: number;
-  price_per_gpu_hour: string | null; currency: string; notes: string | null;
+  price_per_gpu_hour: string | null; currency: string; notes: string | null; deployment_id?: string | null;
   rates: Array<{ term_months: number; upfront_pct: string | number; price_per_gpu_hour: string | number }>;
 }
 
@@ -59,11 +60,13 @@ export default function AvailabilityList() {
     { key: 'w', header: 'Available from', render: (o) => <span className={o.available_from ? '' : 'text-emerald-300'}>{when(o.available_from)}</span> },
     { key: 'm', header: 'GPU model', render: (o) => <span className="font-medium text-white">{model(o)}</span> },
     { key: 's', header: 'Site', render: (o) => o.site },
-    { key: 'sup', header: 'Supplier', render: (o) => o.supplier ?? <span className="text-grape-soft">—</span> },
+    ...(hasPermission('supplier.read') ? [{ key: 'sup', header: 'Supplier', render: (o: Offer) => o.supplier ?? <span className="text-grape-soft">—</span> } as Column<Offer>] : []),
     { key: 't', header: 'Total', className: 'text-right', render: (o) => (o.total_qty != null ? `${n(o.total_qty)} ${unit(o)}` : '—') },
     { key: 'a', header: 'Available now', className: 'text-right', render: (o) => <span className="font-semibold text-cyan">{n(o.available_qty)} {unit(o)}</span> },
     { key: 'p', header: 'Price / GPU-hour', className: 'text-right', render: (o) => priceText(o) ?? <span className="text-grape-soft">on request</span> },
-    ...(canWrite ? [{ key: 'x', header: '', className: 'text-right', render: (o: Offer) => (
+    ...(canWrite ? [{ key: 'x', header: '', className: 'text-right', render: (o: Offer) => o.deployment_id ? (
+      <Link to={`/deployments/${o.deployment_id}`} className="btn-ghost px-2.5 py-1 text-xs" title="This line follows a deployment">Deployment</Link>
+    ) : (
       <span className="flex justify-end gap-2">
         <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={() => setEditing(o)}>Edit</button>
         <button type="button" className="btn-ghost px-2.5 py-1 text-xs text-flamingo"

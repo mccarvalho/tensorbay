@@ -138,6 +138,7 @@ locals {
     FINANCE            = { precedence = 40, description = "Billing, commitments, credits, margin" }
     OPERATIONS_MANAGER = { precedence = 50, description = "Infrastructure operations management" }
     OPERATIONS         = { precedence = 60, description = "NOC/infrastructure operations" }
+    SUPPLY_CHAIN       = { precedence = 65, description = "GPU supply chain: energy/DC, purchase, assembly, shipping, deployments" }
     CLOUD_ADMIN        = { precedence = 70, description = "Allocation, provisioning, operations" }
     CUSTOMER_ADMIN     = { precedence = 80, description = "Customer tenant administration" }
     CUSTOMER_USER      = { precedence = 90, description = "Customer end user: instances, usage" }

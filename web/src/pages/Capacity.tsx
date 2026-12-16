@@ -18,7 +18,8 @@ import {
   type BadgeTone,
   type Column,
 } from '../components/ui';
-import { SupplyForecast, SupplyOrdersSection } from './SupplyOrders';
+import { SupplyForecast } from './SupplyOrders';
+import { config } from '../config';
 import AvailabilityList from '../components/AvailabilityList';
 import DateInput from '../components/DateInput';
 
@@ -231,11 +232,8 @@ export default function Capacity() {
 
       <AvailabilityList />
 
-      {/* Supply orders: purchases recorded by totals, with delivery lots */}
-      <SupplyOrdersSection />
-
-      {/* Incoming capacity */}
-      <IncomingSection />
+      {/* Purchase orders moved to Supply Chain > Procurement. The older "incoming" list is kept only when legacy screens are on. */}
+      {config.showLegacy && <IncomingSection />}
 
       <datalist id="capacity-gpu-models">
         {GPU_MODELS.map((m) => (

@@ -82,6 +82,7 @@ class OfferRead(OfferBase):
     updated_at: datetime
     # List price tiers of this platform (rate card); orders of 32 servers or more.
     rates: list[RateTier] = []
+    deployment_id: str | None = None  # managed by a deployment: edit it there
 
 
 class OfferText(BaseModel):
@@ -150,14 +151,16 @@ def render_text(offers: list[AvailabilityOffer], rates: dict[str, list[RateTier]
     return "\n\n".join(blocks)
 
 
-async def _get(session: AsyncSession, offer_id: str) -> AvailabilityOffer:
+async def _get(session: AsyncSession, offer_id: str, *, editing: bool = False) -> AvailabilityOffer:
     o = await session.get(AvailabilityOffer, offer_id)
     if o is None:
         raise HTTPException(status_code=404, detail="Availability entry not found")
+    if editing and o.deployment_id:
+        raise HTTPException(status_code=409, detail="This line is managed by a deployment: change it in Supply Chain > Deployments")
     return o
 
 
-async def _with_rates(session: AsyncSession, offers: list[AvailabilityOffer]) -> list[OfferRead]:
+async def _with_rates(session: AsyncSession, offers: list[AvailabilityOffer], user: CurrentUser | None = None) -> list[OfferRead]:
     cache: dict[str, list[RateCard]] = {}
     out = []
     for o in offers:
@@ -165,6 +168,8 @@ async def _with_rates(session: AsyncSession, offers: list[AvailabilityOffer]) ->
         if key not in cache:
             cache[key] = await ratecard.rates_for(session, o.gpu_model)
         read = OfferRead.model_validate(o)
+        if user is not None and not user.has_permission(Permission.SUPPLIER_READ):
+            read.supplier = None  # the supplier is internal: sales sees GPUs, location, month and price only
         read.rates = [RateTier(term_months=r.term_months, upfront_pct=r.upfront_pct, price_per_gpu_hour=r.price_per_gpu_hour) for r in cache[key]]
         out.append(read)
     return out
@@ -181,8 +186,8 @@ async def _all(session: AsyncSession) -> list[AvailabilityOffer]:
 
 
 @router.get("", response_model=list[OfferRead])
-async def list_offers(session: Session, _user: ReadUser):
-    return await _with_rates(session, await _all(session))
+async def list_offers(session: Session, user: ReadUser):
+    return await _with_rates(session, await _all(session), user)
 
 
 @router.get("/text", response_model=OfferText)
@@ -203,12 +208,12 @@ async def create_offer(payload: OfferCreate, session: Session, user: WriteUser):
     await record_audit(session, action="create", entity_type=ENTITY, entity_id=o.id, actor=user.subject,
                        new_value=payload.model_dump(mode="json"))
     await session.refresh(o)
-    return (await _with_rates(session, [o]))[0]
+    return (await _with_rates(session, [o], user))[0]
 
 
 @router.patch("/{offer_id}", response_model=OfferRead)
 async def update_offer(offer_id: str, payload: OfferUpdate, session: Session, user: WriteUser):
-    o = await _get(session, offer_id)
+    o = await _get(session, offer_id, editing=True)
     changes = payload.model_dump(exclude_unset=True)
     for key in ("gpu_model", "site", "available_qty", "quantity_unit", "currency"):
         if key in changes and changes[key] is None:
@@ -222,11 +227,11 @@ async def update_offer(offer_id: str, payload: OfferUpdate, session: Session, us
     await record_audit(session, action="update", entity_type=ENTITY, entity_id=o.id, actor=user.subject,
                        new_value=payload.model_dump(mode="json", exclude_unset=True))
     await session.refresh(o)
-    return (await _with_rates(session, [o]))[0]
+    return (await _with_rates(session, [o], user))[0]
 
 
 @router.delete("/{offer_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
 async def delete_offer(offer_id: str, session: Session, user: WriteUser) -> None:
-    o = await _get(session, offer_id)
+    o = await _get(session, offer_id, editing=True)
     await session.delete(o)
     await record_audit(session, action="delete", entity_type=ENTITY, entity_id=offer_id, actor=user.subject)

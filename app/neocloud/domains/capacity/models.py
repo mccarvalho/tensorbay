@@ -104,6 +104,8 @@ class SupplyOrder(Base, UUIDMixin, AuditMixin):
     tax_regime: Mapped[str | None] = mapped_column(String(255), nullable=True)
     delivery_window: Mapped[str | None] = mapped_column(String(128), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The deployment this purchase belongs to (Supply Chain).
+    deployment_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
 
 
 class AvailabilityOffer(Base, UUIDMixin, AuditMixin):
@@ -128,3 +130,5 @@ class AvailabilityOffer(Base, UUIDMixin, AuditMixin):
     price_per_gpu_hour: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Set when a deployment (Supply Chain) manages this line: edited there, not by hand.
+    deployment_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)

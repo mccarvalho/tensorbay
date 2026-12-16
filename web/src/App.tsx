@@ -21,10 +21,18 @@ import Capacity from './pages/Capacity';
 import Reservations from './pages/Reservations';
 import Economics from './pages/Economics';
 import Admin from './pages/Admin';
+import Deployments from './pages/Deployments';
+import DeploymentDetail from './pages/DeploymentDetail';
+import Procurement from './pages/Procurement';
+import Pricing from './pages/Pricing';
+import { config } from './config';
 import CustomerIntake from './pages/CustomerIntake';
 
 // Dashboard pulls in recharts — code-split it so other routes stay lean.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+
+// Pages kept for later but out of the menu: they send people back to the dashboard unless switched on.
+const legacy = (page: ReactElement): ReactElement => (config.showLegacy ? page : <Navigate to="/" replace />);
 
 export default function App(): ReactElement {
   return (
@@ -49,13 +57,17 @@ export default function App(): ReactElement {
         <Route path="email/oauth/callback" element={<EmailOAuthCallback />} />
         <Route path="sales" element={<Sales />} />
         <Route path="opportunities/:id" element={<OpportunityDetail />} />
-        <Route path="catalog" element={<Catalog />} />
-        <Route path="contracts" element={<Contracts />} />
-        <Route path="contracts/:id" element={<ContractDetail />} />
+        <Route path="pricing" element={<Pricing />} />
+        <Route path="catalog" element={legacy(<Catalog />)} />
+        <Route path="contracts" element={legacy(<Contracts />)} />
+        <Route path="contracts/:id" element={legacy(<ContractDetail />)} />
+        <Route path="deployments" element={<Deployments />} />
+        <Route path="deployments/:id" element={<DeploymentDetail />} />
+        <Route path="procurement" element={<Procurement />} />
         <Route path="inventory" element={<Inventory />} />
         <Route path="suppliers" element={<Suppliers />} />
         <Route path="capacity" element={<Capacity />} />
-        <Route path="reservations" element={<Reservations />} />
+        <Route path="reservations" element={legacy(<Reservations />)} />
         <Route path="economics" element={<Economics />} />
         {/* The old AI Documents page is gone: documents are generated from each opportunity. */}
         <Route path="documents" element={<Navigate to="/sales" replace />} />

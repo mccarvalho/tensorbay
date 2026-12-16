@@ -26,7 +26,10 @@ export type Permission =
   | 'economics.write'
   | 'commission.approve'
   | 'lead.read'
-  | 'lead.write';
+  | 'lead.write'
+  | 'deployment.read'
+  | 'deployment.write'
+  | 'supply.cost.read';
 
 const ALL: Permission[] = [
   'customer.read', 'customer.write', 'contract.read', 'contract.write',
@@ -36,16 +39,18 @@ const ALL: Permission[] = [
   'supplier.read', 'supplier.write',
   'economics.read', 'economics.write', 'commission.approve',
   'lead.read', 'lead.write',
+  'deployment.read', 'deployment.write', 'supply.cost.read',
 ];
 
 const ROLE_PERMISSIONS: Record<string, Permission[]> = {
   SUPER_ADMIN: ALL,
-  EXECUTIVE: ['customer.read', 'contract.read', 'inventory.read', 'capacity.read', 'pricing.read', 'billing.read', 'supplier.read', 'economics.read', 'economics.write', 'lead.read'],
+  EXECUTIVE: ['customer.read', 'contract.read', 'inventory.read', 'capacity.read', 'pricing.read', 'billing.read', 'supplier.read', 'economics.read', 'economics.write', 'lead.read', 'deployment.read'],
   SALES_MANAGER: ['customer.read', 'customer.write', 'contract.read', 'contract.write', 'capacity.read', 'pricing.read', 'pricing.write', 'document.generate', 'economics.read', 'economics.write', 'lead.read', 'lead.write'],
   SALES: ['customer.read', 'customer.write', 'contract.read', 'capacity.read', 'pricing.read', 'document.generate', 'economics.read', 'lead.read', 'lead.write'],
-  FINANCE: ['customer.read', 'contract.read', 'billing.read', 'billing.write', 'pricing.read', 'economics.read', 'economics.write'],
-  OPERATIONS_MANAGER: ['inventory.read', 'inventory.write', 'capacity.read', 'allocation.create', 'allocation.release', 'provisioning.execute', 'supplier.read', 'supplier.write'],
-  OPERATIONS: ['inventory.read', 'inventory.write', 'capacity.read', 'supplier.read', 'supplier.write'],
+  FINANCE: ['customer.read', 'contract.read', 'billing.read', 'billing.write', 'pricing.read', 'economics.read', 'economics.write', 'deployment.read', 'deployment.write', 'supply.cost.read'],
+  OPERATIONS_MANAGER: ['inventory.read', 'inventory.write', 'capacity.read', 'allocation.create', 'allocation.release', 'provisioning.execute', 'supplier.read', 'supplier.write', 'deployment.read'],
+  OPERATIONS: ['inventory.read', 'inventory.write', 'capacity.read', 'supplier.read', 'supplier.write', 'deployment.read'],
+  SUPPLY_CHAIN: ['customer.read', 'inventory.read', 'inventory.write', 'capacity.read', 'supplier.read', 'supplier.write', 'deployment.read', 'deployment.write', 'supply.cost.read'],
   CLOUD_ADMIN: ['inventory.read', 'capacity.read', 'allocation.create', 'allocation.release', 'provisioning.execute'],
   CUSTOMER_ADMIN: ['contract.read', 'billing.read'],
   CUSTOMER_USER: [],

@@ -11,6 +11,7 @@ class Role(StrEnum):
     FINANCE = "FINANCE"
     OPERATIONS_MANAGER = "OPERATIONS_MANAGER"
     OPERATIONS = "OPERATIONS"
+    SUPPLY_CHAIN = "SUPPLY_CHAIN"
     CLOUD_ADMIN = "CLOUD_ADMIN"
     CUSTOMER_ADMIN = "CUSTOMER_ADMIN"
     CUSTOMER_USER = "CUSTOMER_USER"
@@ -40,6 +41,11 @@ class Permission(StrEnum):
     COMMISSION_APPROVE = "commission.approve"
     LEAD_READ = "lead.read"
     LEAD_WRITE = "lead.write"
+    # Deployments of GPUs we buy (energy/DC, purchase, assembly, shipping, installation).
+    DEPLOYMENT_READ = "deployment.read"
+    DEPLOYMENT_WRITE = "deployment.write"
+    # Purchase prices, payments and other supply chain costs: Supply Chain, Finance and admins only.
+    SUPPLY_COST_READ = "supply.cost.read"
 
 
 _ALL = set(Permission)
@@ -57,6 +63,7 @@ ROLE_PERMISSIONS: dict[Role, set[Permission]] = {
         Permission.ECONOMICS_READ,
         Permission.ECONOMICS_WRITE,
         Permission.LEAD_READ,
+        Permission.DEPLOYMENT_READ,
     },
     Role.SALES_MANAGER: {
         Permission.CUSTOMER_READ,
@@ -91,6 +98,9 @@ ROLE_PERMISSIONS: dict[Role, set[Permission]] = {
         Permission.PRICING_READ,
         Permission.ECONOMICS_READ,
         Permission.ECONOMICS_WRITE,
+        Permission.DEPLOYMENT_READ,
+        Permission.DEPLOYMENT_WRITE,
+        Permission.SUPPLY_COST_READ,
     },
     Role.OPERATIONS_MANAGER: {
         Permission.INVENTORY_READ,
@@ -101,6 +111,7 @@ ROLE_PERMISSIONS: dict[Role, set[Permission]] = {
         Permission.PROVISIONING_EXECUTE,
         Permission.SUPPLIER_READ,
         Permission.SUPPLIER_WRITE,
+        Permission.DEPLOYMENT_READ,
     },
     Role.OPERATIONS: {
         Permission.INVENTORY_READ,
@@ -108,6 +119,18 @@ ROLE_PERMISSIONS: dict[Role, set[Permission]] = {
         Permission.CAPACITY_READ,
         Permission.SUPPLIER_READ,
         Permission.SUPPLIER_WRITE,
+        Permission.DEPLOYMENT_READ,
+    },
+    Role.SUPPLY_CHAIN: {
+        Permission.CUSTOMER_READ,
+        Permission.INVENTORY_READ,
+        Permission.INVENTORY_WRITE,
+        Permission.CAPACITY_READ,
+        Permission.SUPPLIER_READ,
+        Permission.SUPPLIER_WRITE,
+        Permission.DEPLOYMENT_READ,
+        Permission.DEPLOYMENT_WRITE,
+        Permission.SUPPLY_COST_READ,
     },
     Role.CLOUD_ADMIN: {
         Permission.INVENTORY_READ,

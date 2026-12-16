@@ -163,6 +163,7 @@ class SupplyOrderBase(BaseModel):
     tax_regime: str | None = Field(default=None, max_length=255)
     delivery_window: str | None = Field(default=None, max_length=128)
     notes: str | None = None
+    deployment_id: str | None = Field(default=None, max_length=36)
 
 
 class SupplyOrderCreate(SupplyOrderBase):
@@ -191,6 +192,7 @@ class SupplyOrderUpdate(BaseModel):
     tax_regime: str | None = Field(default=None, max_length=255)
     delivery_window: str | None = Field(default=None, max_length=128)
     notes: str | None = None
+    deployment_id: str | None = Field(default=None, max_length=36)
 
 
 class LotRead(BaseModel):

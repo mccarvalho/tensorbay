@@ -51,7 +51,10 @@ export type SkuCategory = (typeof SKU_CATEGORIES)[number];
 export type PriceBookScope = (typeof PRICE_BOOK_SCOPES)[number];
 
 // suppliers.SupplierTier
-export const SUPPLIER_TIERS = ['OEM', 'DISTRIBUTOR', 'CLOUD', 'BROKER'] as const;
+export const SUPPLIER_TIERS = [
+  'OEM', 'DISTRIBUTOR', 'CLOUD', 'BROKER',
+  'MANUFACTURER', 'ASSEMBLER', 'INTEGRATOR', 'DATACENTER', 'LOGISTICS', 'INSURER', 'SOFTWARE',
+] as const;
 // suppliers.SupplierStatus
 export const SUPPLIER_STATUSES = ['ACTIVE', 'INACTIVE'] as const;
 // capacity.ProcurementStatus (incoming-capacity lifecycle)

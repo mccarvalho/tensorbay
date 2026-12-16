@@ -92,3 +92,17 @@ def lookup(gpu_model: str | None) -> PlatformSpec | None:
     if "RTX" in m or "6000" in m:
         return SPECS["RTX6000"]
     return None
+
+
+# Approximate IT power of one node (or one NVL72 rack), in kW, from the same spec sheets.
+# Used to size the data center power request of a deployment (before PUE).
+POWER_KW_PER_UNIT: dict[str, float] = {
+    "GB200": 120.0, "VR200": 19.0, "B300LIQ": 14.0, "B300": 11.5, "B200": 10.5, "A100": 6.5, "RTX6000": 6.0,
+}
+
+
+def power_kw(spec: PlatformSpec | None, units: int) -> float | None:
+    """IT power for ``units`` nodes/racks of a platform; None when there is no spec sheet."""
+    if spec is None or spec.key not in POWER_KW_PER_UNIT:
+        return None
+    return round(POWER_KW_PER_UNIT[spec.key] * units, 1)

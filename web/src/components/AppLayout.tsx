@@ -9,24 +9,48 @@ interface NavItem {
   label: string;
   role?: string; // if set, only shown to users in this Cognito group
   perm?: Permission; // if set, only shown to users with this permission
+  legacy?: boolean; // no process uses it today: hidden unless VITE_SHOW_LEGACY=1
+}
+
+interface NavGroup {
+  title?: string;
+  items: NavItem[];
 }
 
 const WIDE_ROUTES = ['/sales'];
 
-const NAV: NavItem[] = [
-  { to: '/', label: 'Dashboard' },
-  { to: '/customers', label: 'Customers' },
-  { to: '/leads', label: 'Leads', perm: 'lead.read' },
-  { to: '/email', label: 'Email', perm: 'customer.write' },
-  { to: '/sales', label: 'Sales Pipeline' },
-  { to: '/catalog', label: 'Catalog & Pricing' },
-  { to: '/contracts', label: 'Contracts' },
-  { to: '/inventory', label: 'Inventory' },
-  { to: '/suppliers', label: 'Suppliers' },
-  { to: '/capacity', label: 'Capacity' },
-  { to: '/reservations', label: 'Reservations' },
-  { to: '/economics', label: 'Economics', perm: 'economics.read' },
-  { to: '/admin', label: 'Admin', role: 'SUPER_ADMIN' },
+const NAV: NavGroup[] = [
+  { items: [{ to: '/', label: 'Dashboard' }] },
+  {
+    title: 'Commercial',
+    items: [
+      { to: '/customers', label: 'Customers' },
+      { to: '/leads', label: 'Leads', perm: 'lead.read' },
+      { to: '/email', label: 'Email', perm: 'customer.write' },
+      { to: '/sales', label: 'Sales Pipeline' },
+      { to: '/pricing', label: 'Pricing', perm: 'pricing.read' },
+      { to: '/economics', label: 'Economics', perm: 'economics.read' },
+      { to: '/catalog', label: 'Catalog & Pricing', legacy: true },
+      { to: '/contracts', label: 'Contracts', legacy: true },
+    ],
+  },
+  {
+    title: 'Supply Chain',
+    items: [
+      { to: '/deployments', label: 'Deployments', perm: 'deployment.read' },
+      { to: '/procurement', label: 'Procurement', perm: 'supply.cost.read' },
+      { to: '/suppliers', label: 'Suppliers', perm: 'supplier.read' },
+    ],
+  },
+  {
+    title: 'Operations',
+    items: [
+      { to: '/inventory', label: 'Inventory', perm: 'inventory.read' },
+      { to: '/capacity', label: 'Capacity', perm: 'capacity.read' },
+      { to: '/reservations', label: 'Reservations', legacy: true },
+    ],
+  },
+  { items: [{ to: '/admin', label: 'Admin', role: 'SUPER_ADMIN' }] },
 ];
 
 function useClaims(): UserClaims | null {
@@ -77,21 +101,27 @@ export function AppLayout(): ReactElement {
       </NavLink>
 
       <nav className="flex flex-1 flex-col gap-1">
-        {NAV.filter(
-          (item) =>
-            (!item.role || (claims?.groups ?? []).includes(item.role)) &&
-            (!item.perm || hasPermission(item.perm)),
-        ).map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.to === '/'}
-            className={navClass}
-            onClick={() => setMobileOpen(false)}
-          >
-            {item.label}
-          </NavLink>
-        ))}
+        {NAV.map((group, gi) => {
+          const items = group.items.filter(
+            (item) =>
+              (!item.legacy || config.showLegacy) &&
+              (!item.role || (claims?.groups ?? []).includes(item.role)) &&
+              (!item.perm || hasPermission(item.perm)),
+          );
+          if (!items.length) return null;
+          return (
+            <div key={gi} className="flex flex-col gap-1">
+              {group.title && (
+                <div className="mt-3 px-3.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-grape-soft/70">{group.title}</div>
+              )}
+              {items.map((item) => (
+                <NavLink key={item.to} to={item.to} end={item.to === '/'} className={navClass} onClick={() => setMobileOpen(false)}>
+                  {item.label}
+                </NavLink>
+              ))}
+            </div>
+          );
+        })}
       </nav>
 
       <div className="border-t border-white/5 pt-4 text-[11px] text-grape-soft/70">

@@ -15,6 +15,7 @@ from neocloud.auth.dependencies import CurrentUser, require_permission
 from neocloud.auth.rbac import Permission
 from neocloud.db.session import get_session
 from neocloud.domains.capacity import schemas
+from neocloud.domains.capacity.masking import mask_incoming
 from neocloud.domains.capacity.models import IncomingCapacity
 from neocloud.domains.capacity.service import check_availability, compute_ledger
 
@@ -44,11 +45,15 @@ async def get_ledger(
 @router.get("/check", response_model=schemas.AvailabilityCheck)
 async def get_availability_check(
     session: Session,
-    _user: ReadUser,
+    user: ReadUser,
     gpu_model: Annotated[str, Query(min_length=1)],
     quantity: Annotated[int, Query(ge=1)],
 ):
-    return await check_availability(session, gpu_model, quantity)
+    out = await check_availability(session, gpu_model, quantity)
+    if not user.has_permission(Permission.SUPPLIER_READ):
+        for line in out.listed:
+            line.supplier = None  # suppliers are internal; sales sees GPUs, site and month
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -67,7 +72,7 @@ async def _get_or_404(session: AsyncSession, entity_id: str) -> IncomingCapacity
 @router.get("/incoming", response_model=list[schemas.IncomingCapacityRead])
 async def list_incoming(
     session: Session,
-    _user: ReadUser,
+    user: ReadUser,
     gpu_model: str | None = None,
     limit: Limit = 100,
     offset: Offset = 0,
@@ -76,12 +81,12 @@ async def list_incoming(
     if gpu_model is not None:
         stmt = stmt.where(IncomingCapacity.gpu_model == gpu_model)
     result = await session.execute(stmt.limit(limit).offset(offset))
-    return result.scalars().all()
+    return [mask_incoming(o, user) for o in result.scalars().all()]
 
 
 @router.get("/incoming/{incoming_id}", response_model=schemas.IncomingCapacityRead)
-async def get_incoming(incoming_id: str, session: Session, _user: ReadUser):
-    return await _get_or_404(session, incoming_id)
+async def get_incoming(incoming_id: str, session: Session, user: ReadUser):
+    return mask_incoming(await _get_or_404(session, incoming_id), user)
 
 
 @router.post(
@@ -106,7 +111,7 @@ async def create_incoming(
         new_value=payload.model_dump(mode="json"),
     )
     await session.refresh(obj)
-    return obj
+    return mask_incoming(obj, user)
 
 
 @router.patch("/incoming/{incoming_id}", response_model=schemas.IncomingCapacityRead)
@@ -136,7 +141,7 @@ async def update_incoming(
         new_value=payload.model_dump(mode="json", exclude_unset=True),
     )
     await session.refresh(obj)
-    return obj
+    return mask_incoming(obj, user)
 
 
 @router.delete("/incoming/{incoming_id}", status_code=status.HTTP_204_NO_CONTENT)

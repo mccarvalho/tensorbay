@@ -54,6 +54,8 @@ interface SupplierForm {
 
 const TIER_TONE: Record<SupplierTier, BadgeTone> = {
   OEM: 'cyan', DISTRIBUTOR: 'grape', CLOUD: 'flamingo', BROKER: 'neutral',
+  MANUFACTURER: 'cyan', ASSEMBLER: 'grape', INTEGRATOR: 'success', DATACENTER: 'warning',
+  LOGISTICS: 'neutral', INSURER: 'neutral', SOFTWARE: 'neutral',
 };
 const STATUS_TONE: Record<SupplierStatus, BadgeTone> = {
   ACTIVE: 'success', INACTIVE: 'neutral',

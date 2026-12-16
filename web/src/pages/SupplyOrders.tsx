@@ -23,7 +23,7 @@ interface SupplyOrder {
   status: ProcurementStatus; signed_on: string | null; gpu_model: string; server_model: string | null;
   gpus_per_server: number; servers: number; gpus_total: number;
   unit_price_per_server: string | null; total_value: string | null; currency: string | null;
-  payment_terms: string | null; assembly_site: string | null; destination_site: string | null;
+  payment_terms: string | null; assembly_site: string | null; destination_site: string | null; deployment_id?: string | null;
   tax_regime: string | null; delivery_window: string | null; notes: string | null;
   scheduled_gpus: number; unscheduled_gpus: number; unallocated_gpus: number;
   delivered_gpus: number; operational_gpus: number; next_delivery: string | null; lots: Lot[];
@@ -125,10 +125,10 @@ interface OrderForm {
   reference: string; supplier_id: string; supplier_quote: string; status: ProcurementStatus; signed_on: string;
   gpu_model: string; server_model: string; gpus_per_server: string; servers: string;
   unit_price_per_server: string; total_value: string; currency: string; payment_terms: string;
-  assembly_site: string; destination_site: string; tax_regime: string; delivery_window: string; notes: string;
+  assembly_site: string; destination_site: string; tax_regime: string; delivery_window: string; notes: string; deployment_id: string;
 }
 const emptyOrder = (): OrderForm => ({
-  reference: '', supplier_id: '', supplier_quote: '', status: 'ORDERED', signed_on: '',
+  reference: '', supplier_id: '', supplier_quote: '', status: 'ORDERED', signed_on: '', deployment_id: '',
   gpu_model: 'B300', server_model: '', gpus_per_server: '8', servers: '',
   unit_price_per_server: '', total_value: '', currency: 'USD', payment_terms: '',
   assembly_site: '', destination_site: '', tax_regime: '', delivery_window: '', notes: '',
@@ -268,8 +268,9 @@ function OrderModal({ order, suppliers, onClose, onSaved }: {
     gpus_per_server: String(order.gpus_per_server), servers: String(order.servers),
     unit_price_per_server: order.unit_price_per_server ?? '', total_value: order.total_value ?? '', currency: order.currency ?? 'USD',
     payment_terms: order.payment_terms ?? '', assembly_site: order.assembly_site ?? '', destination_site: order.destination_site ?? '',
-    tax_regime: order.tax_regime ?? '', delivery_window: order.delivery_window ?? '', notes: order.notes ?? '',
+    tax_regime: order.tax_regime ?? '', delivery_window: order.delivery_window ?? '', notes: order.notes ?? '', deployment_id: order.deployment_id ?? '',
   } : emptyOrder());
+  const deployments = useQuery({ queryKey: ['deployments'], queryFn: () => api.get<Array<{ id: string; code: string; name: string }>>('/v1/deployments'), enabled: hasPermission('deployment.read') });
   const [lots, setLots] = useState<LotDraft[]>([emptyLot(1)]);
   const set = (k: keyof OrderForm) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
@@ -286,7 +287,7 @@ function OrderModal({ order, suppliers, onClose, onSaved }: {
         gpus_per_server: Number(f.gpus_per_server), servers: Number(f.servers),
         unit_price_per_server: orNull(f.unit_price_per_server), currency: orNull(f.currency),
         payment_terms: orNull(f.payment_terms), assembly_site: orNull(f.assembly_site), destination_site: orNull(f.destination_site),
-        tax_regime: orNull(f.tax_regime), delivery_window: orNull(f.delivery_window), notes: orNull(f.notes),
+        tax_regime: orNull(f.tax_regime), delivery_window: orNull(f.delivery_window), notes: orNull(f.notes), deployment_id: orNull(f.deployment_id),
         ...(f.total_value.trim() ? { total_value: f.total_value.trim() } : {}),
       };
       if (order) return api.patch<SupplyOrder>(`/v1/capacity/orders/${order.id}`, body);
@@ -312,6 +313,10 @@ function OrderModal({ order, suppliers, onClose, onSaved }: {
           <div><label className="label" htmlFor="so_sup">Supplier</label>
             <select id="so_sup" className="input" value={f.supplier_id} onChange={set('supplier_id')}>
               <option value="">—</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select></div>
+          <div><label className="label" htmlFor="so_dep">Deployment</label>
+            <select id="so_dep" className="input" value={f.deployment_id} onChange={set('deployment_id')}>
+              <option value="">—</option>{(deployments.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.code} · {d.name}</option>)}
             </select></div>
           <div><label className="label" htmlFor="so_model">GPU model *</label>
             <input id="so_model" className="input" required list="so-gpu-models" value={f.gpu_model} onChange={set('gpu_model')} />

@@ -25,6 +25,7 @@ from neocloud.auth.dependencies import CurrentUser, require_permission
 from neocloud.auth.rbac import Permission
 from neocloud.db.session import get_session
 from neocloud.domains.capacity import schemas
+from neocloud.domains.capacity.masking import can_see_costs, mask_order
 from neocloud.domains.capacity.models import (
     COMMITTED_PROCUREMENT_STATUSES,
     IncomingCapacity,
@@ -158,18 +159,18 @@ async def _validate_supplier(session: AsyncSession, supplier_id: str | None) -> 
 # Orders
 # --------------------------------------------------------------------------- #
 @router.get("/orders", response_model=list[schemas.SupplyOrderRead])
-async def list_orders(session: Session, _user: ReadUser, gpu_model: str | None = None):
+async def list_orders(session: Session, user: ReadUser, gpu_model: str | None = None):
     stmt = select(SupplyOrder).order_by(SupplyOrder.created_at.desc())
     if gpu_model:
         stmt = stmt.where(SupplyOrder.gpu_model == gpu_model)
     orders = (await session.execute(stmt)).scalars().all()
-    return [_serialize(o, await _lots(session, o.id)) for o in orders]
+    return [mask_order(_serialize(o, await _lots(session, o.id)), user) for o in orders]
 
 
 @router.get("/orders/{order_id}", response_model=schemas.SupplyOrderRead)
-async def get_order(order_id: str, session: Session, _user: ReadUser):
+async def get_order(order_id: str, session: Session, user: ReadUser):
     order = await _order_or_404(session, order_id)
-    return _serialize(order, await _lots(session, order.id))
+    return mask_order(_serialize(order, await _lots(session, order.id)), user)
 
 
 @router.post("/orders", response_model=schemas.SupplyOrderRead, status_code=status.HTTP_201_CREATED)
@@ -207,7 +208,7 @@ async def create_order(payload: schemas.SupplyOrderCreate, session: Session, use
         new_value=payload.model_dump(mode="json"),
     )
     await session.refresh(order)
-    return _serialize(order, await _lots(session, order.id))
+    return mask_order(_serialize(order, await _lots(session, order.id)), user)
 
 
 @router.patch("/orders/{order_id}", response_model=schemas.SupplyOrderRead)
@@ -216,6 +217,9 @@ async def update_order(
 ):
     order = await _order_or_404(session, order_id)
     changes = payload.model_dump(exclude_unset=True)
+    if not can_see_costs(user):  # the form showed them blank: never overwrite prices nobody could see
+        for k in ("unit_price_per_server", "total_value", "payment_terms"):
+            changes.pop(k, None)
     if "supplier_id" in changes:
         await _validate_supplier(session, changes["supplier_id"])
     for key in ("reference", "gpu_model"):
@@ -242,7 +246,7 @@ async def update_order(
         new_value=payload.model_dump(mode="json", exclude_unset=True),
     )
     await session.refresh(order)
-    return _serialize(order, await _lots(session, order.id))
+    return mask_order(_serialize(order, await _lots(session, order.id)), user)
 
 
 @router.delete("/orders/{order_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
@@ -291,7 +295,7 @@ async def add_lot(order_id: str, payload: schemas.LotInput, session: Session, us
         session, action="add_lot", entity_type=ENTITY, entity_id=order.id, actor=user.subject,
         new_value={"lot_id": lot.id, **payload.model_dump(mode="json")},
     )
-    return _serialize(order, await _lots(session, order.id))
+    return mask_order(_serialize(order, await _lots(session, order.id)), user)
 
 
 async def _lot_or_404(session: AsyncSession, order: SupplyOrder, lot_id: str) -> IncomingCapacity:
@@ -330,7 +334,7 @@ async def update_lot(
         session, action="update_lot", entity_type=ENTITY, entity_id=order.id, actor=user.subject,
         new_value={"lot_id": lot.id, **payload.model_dump(mode="json", exclude_unset=True)},
     )
-    return _serialize(order, await _lots(session, order.id))
+    return mask_order(_serialize(order, await _lots(session, order.id)), user)
 
 
 @router.delete("/orders/{order_id}/lots/{lot_id}", response_model=schemas.SupplyOrderRead)
@@ -345,7 +349,7 @@ async def delete_lot(order_id: str, lot_id: str, session: Session, user: WriteUs
         session, action="delete_lot", entity_type=ENTITY, entity_id=order.id, actor=user.subject,
         new_value={"lot_id": lot_id},
     )
-    return _serialize(order, await _lots(session, order.id))
+    return mask_order(_serialize(order, await _lots(session, order.id)), user)
 
 
 # --------------------------------------------------------------------------- #

@@ -19,6 +19,14 @@ class SupplierTier(StrEnum):
     DISTRIBUTOR = "DISTRIBUTOR"
     CLOUD = "CLOUD"
     BROKER = "BROKER"
+    # Supply chain roles of a GPU deployment.
+    MANUFACTURER = "MANUFACTURER"  # e.g. Supermicro, NVIDIA
+    ASSEMBLER = "ASSEMBLER"  # e.g. Positivo (Zona Franca de Manaus)
+    INTEGRATOR = "INTEGRATOR"  # installation and go-live, e.g. Bull
+    DATACENTER = "DATACENTER"  # e.g. Ascenty
+    LOGISTICS = "LOGISTICS"
+    INSURER = "INSURER"
+    SOFTWARE = "SOFTWARE"
 
 
 class SupplierStatus(StrEnum):

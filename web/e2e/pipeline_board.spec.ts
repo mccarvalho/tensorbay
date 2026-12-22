@@ -107,6 +107,8 @@ test('pipeline board: substages, drag, hold, escrow, inventory lanes, table togg
       else await route.continue();
     });
     await page.getByTestId('column-KYC').getByTestId(`card-${small}`).dragTo(page.getByTestId('substage-SIGNED'));
+    await page.getByTestId('line-picker').selectOption(line.id);
+    await page.getByTestId('commit-confirm').click();
     await expect(page.getByTestId('column-KYC').getByTestId(`card-${small}`)).toBeVisible({ timeout: 8000 });
     expect(await stageOf(api, small)).toBe('UNDER_REVIEW');
     await page.unroute('**/v1/sales/opportunities/*');

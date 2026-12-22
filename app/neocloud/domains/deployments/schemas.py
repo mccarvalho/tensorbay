@@ -224,3 +224,8 @@ class DeploymentDetail(DeploymentSummary):
     managed_availability: bool = False
     costs: list[CostRead] | None = None  # None: the user may not see costs
     cost_totals: list[CostTotal] | None = None
+
+
+class HandoverIn(BaseModel):
+    csv: str = Field(..., min_length=1, description="server_serial,gpu_serial[,rack] with one row per GPU")
+    partial: bool = False

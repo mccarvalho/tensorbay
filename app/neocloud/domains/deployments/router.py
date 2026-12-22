@@ -15,7 +15,7 @@ from neocloud.auth.dependencies import CurrentUser, require_permission
 from neocloud.auth.rbac import Permission
 from neocloud.db.session import get_session
 from neocloud.domains.capacity.models import AvailabilityOffer, IncomingCapacity, SupplyOrder
-from neocloud.domains.deployments import schemas, service, templates
+from neocloud.domains.deployments import handover, schemas, service, templates
 from neocloud.domains.deployments.models import (
     Deployment,
     DeploymentCost,
@@ -343,3 +343,19 @@ async def add_update(deployment_id: str, payload: schemas.UpdateIn, session: Ses
                                  created_by=user.subject, updated_by=user.subject))
     await session.flush()
     return await _detail(session, dep, ms, user)
+
+
+# --------------------------------------------------------------------------- #
+# Handover to Inventory
+# --------------------------------------------------------------------------- #
+@router.post("/{deployment_id}/handover")
+async def hand_over_to_inventory(deployment_id: str, payload: schemas.HandoverIn, session: Session, user: WriteUser) -> dict:
+    """Turn the serial-number list into Inventory assets (Datacenter > Cluster > Rack > Server > GPU)."""
+    dep, _ms = await _dep(session, deployment_id)
+    if dep.type != "OWN_HARDWARE":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Only own-hardware deployments are handed over to Inventory")
+    res = await handover.run(session, dep, payload.csv, partial=payload.partial, actor=user.subject)
+    session.add(DeploymentUpdate(deployment_id=dep.id, author=user.email or user.subject, created_by=user.subject, updated_by=user.subject,
+                                 body=f"Handed over to Inventory: {res['servers']} servers, {res['gpus']} GPUs in cluster {res['cluster']}."))
+    await record_audit(session, action="handover", entity_type=ENTITY, entity_id=dep.id, actor=user.subject, new_value=res)
+    return res

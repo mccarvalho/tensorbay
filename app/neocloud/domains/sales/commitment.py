@@ -38,12 +38,22 @@ async def committed_on(session: AsyncSession, offer_id: str, *, exclude: str | N
     return int((await session.execute(q)).scalar_one())
 
 
+async def _inventory(session: AsyncSession, offer_id: str | None) -> None:
+    """GPUs already in Inventory follow the signed deals: ALLOCATED while held, AVAILABLE when released."""
+    offer = await session.get(AvailabilityOffer, offer_id) if offer_id else None
+    if offer is not None and offer.deployment_id:
+        from neocloud.domains.deployments import handover
+        await session.flush()
+        await handover.reconcile(session, offer.deployment_id)
+
+
 async def release(session: AsyncSession, opp: models.Opportunity) -> None:
     if opp.committed_qty and opp.availability_offer_id:
         offer = await session.get(AvailabilityOffer, opp.availability_offer_id)
         if offer is not None:
             offer.available_qty += opp.committed_qty
     opp.committed_qty = None
+    await _inventory(session, opp.availability_offer_id)
 
 
 async def sync(session: AsyncSession, opp: models.Opportunity, *, quantity_changed: bool,
@@ -78,3 +88,4 @@ async def sync(session: AsyncSession, opp: models.Opportunity, *, quantity_chang
                        f"has {offer.available_qty}. Add capacity to the list or choose another line."})
     offer.available_qty -= need
     opp.committed_qty = need
+    await _inventory(session, offer.id)

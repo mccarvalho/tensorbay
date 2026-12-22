@@ -13,7 +13,7 @@ import {
   label, money, qtyText, type Cost, type DeploymentDetail as Detail, type Milestone, type Party,
 } from '../deployments';
 
-type Tab = 'checklist' | 'parties' | 'costs' | 'orders' | 'updates';
+type Tab = 'checklist' | 'parties' | 'costs' | 'orders' | 'inventory' | 'updates';
 
 export default function DeploymentDetail() {
   const { id = '' } = useParams();
@@ -35,7 +35,8 @@ export default function DeploymentDetail() {
   const d = q.data;
   const cancelled = d.phase === 'CANCELLED';
   const tabs: Array<[Tab, string]> = [['checklist', 'Checklist'], ['parties', `Parties (${d.parties.length})`],
-    ...(d.costs ? [['costs', 'Costs'] as [Tab, string]] : []), ['orders', `Purchase orders (${d.orders.length})`], ['updates', `Updates (${d.updates.length})`]];
+    ...(d.costs ? [['costs', 'Costs'] as [Tab, string]] : []), ['orders', `Purchase orders (${d.orders.length})`],
+    ...(d.type === 'OWN_HARDWARE' ? [['inventory', 'Inventory'] as [Tab, string]] : []), ['updates', `Updates (${d.updates.length})`]];
 
   return (
     <div className="flex flex-col gap-6">
@@ -99,6 +100,7 @@ export default function DeploymentDetail() {
       {tab === 'parties' && <Parties d={d} canWrite={canWrite} onChange={apply} />}
       {tab === 'costs' && d.costs && <Costs d={d} canWrite={canWrite} onChange={apply} />}
       {tab === 'orders' && <Orders d={d} />}
+      {tab === 'inventory' && <InventoryHandover d={d} canWrite={canWrite} />}
       {tab === 'updates' && <Updates d={d} canWrite={canWrite} onChange={apply} />}
     </div>
   );
@@ -405,6 +407,68 @@ function Updates({ d, canWrite, onChange }: { d: Detail; canWrite: boolean; onCh
         <div key={u.id} className="card p-4"><div className="flex justify-between text-xs text-grape-soft"><span>{u.author ?? '—'}</span><span>{fmtDateTime(u.created_at)}</span></div>
           <p className="mt-1 whitespace-pre-wrap text-sm text-white">{u.body}</p></div>
       ))}
+    </div>
+  );
+}
+
+
+function InventoryHandover({ d, canWrite }: { d: Detail; canWrite: boolean }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [text, setText] = useState('');
+  const [partial, setPartial] = useState(false);
+  const done = useQuery({
+    queryKey: ['deployment-cluster', d.code],
+    queryFn: () => api.get<Array<{ id: string; code: string }>>('/v1/inventory/clusters?limit=500'),
+    select: (rows) => rows.some((c) => c.code === `CL-${d.code}`),
+    retry: false,
+  });
+  const mut = useMutation({
+    mutationFn: () => api.post<{ servers: number; gpus: number; cluster: string }>(`/v1/deployments/${d.id}/handover`, { csv: text, partial }),
+    onSuccess: (r) => {
+      toast.success(`${r.servers} servers and ${r.gpus} GPUs are now in Inventory (cluster ${r.cluster})`);
+      setText('');
+      qc.invalidateQueries({ queryKey: ['deployment-cluster', d.code] });
+      qc.invalidateQueries({ queryKey: ['deployment', d.id] });
+    },
+    onError: (e) => toast.error(errMessage(e, 'Could not hand over to Inventory')),
+  });
+  const gpus = d.gpus_total;
+  const sample = 'server_serial,gpu_serial,rack\nSRV0001,GPU0001-1,A\nSRV0001,GPU0001-2,A\n';
+  const rows = text.trim() ? Math.max(text.trim().split(/\r?\n/).length - 1, 0) : 0;
+  function pick(f: File | undefined) { if (f) void f.text().then(setText); }
+  function download() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([sample], { type: 'text/csv' }));
+    a.download = `${d.code}-serials-template.csv`;
+    a.click();
+  }
+  if (done.data) {
+    return <div className="card p-4 text-sm" data-testid="handover-done">This deployment is in Inventory (cluster <span className="text-white">CL-{d.code}</span>). Signed deals mark its GPUs as allocated.</div>;
+  }
+  return (
+    <div className="card flex flex-col gap-3 p-4" data-testid="handover">
+      <span className="eyebrow">HAND OVER TO INVENTORY</span>
+      <p className="text-sm text-grape-soft">
+        When the servers are received, upload their serial numbers: one row per GPU with <code>server_serial</code>, <code>gpu_serial</code> and optionally <code>rack</code>.
+        This deployment has {gpus} GPUs. Each server becomes an Inventory asset under the data center; GPUs held by signed deals start as allocated.
+        Purchase costs are not copied to Inventory.
+      </p>
+      {canWrite ? (
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <input type="file" accept=".csv,text/csv" aria-label="Serial numbers file" onChange={(e) => pick(e.target.files?.[0])} />
+            <button type="button" className="btn-ghost text-xs" onClick={download}>Download example</button>
+          </div>
+          <textarea className="input min-h-[140px] font-mono text-xs" aria-label="Serial numbers (CSV)" value={text} onChange={(e) => setText(e.target.value)}
+            placeholder={sample} />
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={partial} onChange={(e) => setPartial(e.target.checked)} /> Partial handover (fewer than {gpus} GPUs)</label>
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-grape-soft">{rows} of {gpus} GPUs in the list</span>
+            <button type="button" className="btn-primary" disabled={!text.trim() || mut.isPending} data-testid="handover-submit" onClick={() => mut.mutate()}>Hand over</button>
+          </div>
+        </>
+      ) : <span className="text-sm text-grape-soft">Only Supply Chain can hand over to Inventory.</span>}
     </div>
   );
 }

@@ -7,10 +7,11 @@ import { api } from '../api';
 import { useToast, errMessage } from '../components/toast';
 import OpportunityFormModal, { type Opportunity } from '../components/OpportunityFormModal';
 import { hasPermission } from '../permissions';
+import AvailabilityLinePicker from '../components/AvailabilityLinePicker';
 import AvailabilitySummary from '../components/AvailabilitySummary';
 import PipelineBoard, { type InventoryLane } from './PipelineBoard';
 import {
-  ACTIVE_STAGES, ESCROW_STAGES, MACRO_STAGES, STAGE_LABEL, STAGE_TONE,
+  ACTIVE_STAGES, COMMITTED_STAGES, ESCROW_STAGES, MACRO_STAGES, STAGE_LABEL, STAGE_TONE,
   isOpenStage, macroOf, type MacroStage, type SalesStage,
 } from '../salesStages';
 import {
@@ -156,8 +157,8 @@ export default function Sales() {
   // Moving a card changes only its stage. The board updates immediately and rolls
   // back if the server refuses, so a drag never leaves the screen out of sync.
   const moveMut = useMutation({
-    mutationFn: ({ id, stage }: { id: string; stage: SalesStage }) =>
-      api.patch<Opportunity>(`/v1/sales/opportunities/${id}`, { sales_stage: stage }),
+    mutationFn: ({ id, stage, offerId }: { id: string; stage: SalesStage; offerId?: string }) =>
+      api.patch<Opportunity>(`/v1/sales/opportunities/${id}`, { sales_stage: stage, ...(offerId ? { availability_offer_id: offerId } : {}) }),
     onMutate: async ({ id, stage }) => {
       setMovingId(id);
       await qc.cancelQueries({ queryKey: ['opportunities'] });
@@ -176,8 +177,12 @@ export default function Sales() {
       setMovingId(null);
       qc.invalidateQueries({ queryKey: ['opportunities'] });
       qc.invalidateQueries({ queryKey: ['inventory-lanes'] });
+      qc.invalidateQueries({ queryKey: ['capacity', 'availability'] });
     },
   });
+  // Signing takes the deal's GPUs out of the availability list: ask which line first.
+  const [commitFor, setCommitFor] = useState<{ opp: Opportunity; stage: SalesStage } | null>(null);
+  const [commitLine, setCommitLine] = useState<string | null>(null);
 
   function moveDeal(o: Opportunity, stage: SalesStage) {
     const who = customerName(o.customer_id);
@@ -188,6 +193,11 @@ export default function Sales() {
     if (stage === 'WON' && !confirm(`Mark the ${who} deal as WON (live and billing)? It then counts for commissions.`)) return;
     if (stage === 'LOST' && !confirm(`Mark the ${who} deal as LOST?`)) return;
     if (ACTIVE_STAGES.includes(o.sales_stage) && !ACTIVE_STAGES.includes(stage) && !confirm(`${who} is an active contract. Move it to ${STAGE_LABEL[stage]}?`)) return;
+    if (COMMITTED_STAGES.includes(stage) && !o.committed_qty) {
+      setCommitLine(o.availability_offer_id ?? null);
+      setCommitFor({ opp: o, stage });
+      return;
+    }
     moveMut.mutate({ id: o.id, stage });
   }
 
@@ -379,6 +389,25 @@ export default function Sales() {
         />
       )}
 
+
+      <Modal open={!!commitFor} onClose={() => setCommitFor(null)} title="Sign deal: take the GPUs from the availability list">
+        {commitFor && (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-grape-soft">
+              {customerName(commitFor.opp.customer_id)} · {commitFor.opp.gpu_model} · {commitFor.opp.quantity} GPUs.
+              Moving to {STAGE_LABEL[commitFor.stage]} holds these GPUs, so they leave the availability list.
+            </p>
+            <AvailabilityLinePicker opportunityId={commitFor.opp.id} value={commitLine} onChange={setCommitLine} />
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-ghost" onClick={() => setCommitFor(null)}>Cancel</button>
+              <button type="button" className="btn-primary" disabled={!commitLine || moveMut.isPending} data-testid="commit-confirm"
+                onClick={() => { moveMut.mutate({ id: commitFor.opp.id, stage: commitFor.stage, offerId: commitLine! }); setCommitFor(null); }}>
+                Confirm
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <OpportunityFormModal
         open={oppModalOpen}

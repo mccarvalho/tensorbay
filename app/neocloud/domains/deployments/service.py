@@ -7,6 +7,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -151,6 +152,11 @@ async def sync_availability(session: AsyncSession, dep: Deployment, ms: list[Dep
         select(AvailabilityOffer).where(AvailabilityOffer.deployment_id == dep.id))).scalars().first()
     if dep.phase == DeploymentPhase.CANCELLED or dep.commercial_release_date is None:
         if offer is not None:
+            from neocloud.domains.sales.commitment import committed_on
+            held = await committed_on(session, offer.id)
+            if held:
+                raise HTTPException(status_code=409, detail=f"{held} units of this line are held by signed deals: "
+                                    "release them in the Sales Pipeline before cancelling or removing the release date")
             await session.delete(offer)
         return
     parties = list((await session.execute(
@@ -167,5 +173,7 @@ async def sync_availability(session: AsyncSession, dep: Deployment, ms: list[Dep
     if offer is None:
         session.add(AvailabilityOffer(deployment_id=dep.id, **values))
     else:
+        from neocloud.domains.sales.commitment import committed_on
+        values["available_qty"] = max(qty - await committed_on(session, offer.id), 0)  # keep what signed deals hold
         for k, v in values.items():
             setattr(offer, k, v)

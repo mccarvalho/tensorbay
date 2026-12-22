@@ -233,5 +233,9 @@ async def update_offer(offer_id: str, payload: OfferUpdate, session: Session, us
 @router.delete("/{offer_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
 async def delete_offer(offer_id: str, session: Session, user: WriteUser) -> None:
     o = await _get(session, offer_id, editing=True)
+    from neocloud.domains.sales.commitment import committed_on
+    held = await committed_on(session, o.id)
+    if held:
+        raise HTTPException(status_code=409, detail=f"{held} units of this line are held by signed deals; release them first")
     await session.delete(o)
     await record_audit(session, action="delete", entity_type=ENTITY, entity_id=offer_id, actor=user.subject)

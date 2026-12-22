@@ -79,6 +79,12 @@ STAGES_WITHOUT_APPROVAL: frozenset[str] = frozenset(
     {"NEW_LEAD", "CONTACTED", "INTRO_CALL", "PROPOSAL_SENT", "POC", "ON_HOLD", "LOST"}
 )
 
+# From the contract signature on, the deal's GPUs are taken out of the availability list.
+COMMITTED_STAGES: frozenset[str] = frozenset(
+    x.value for x in (S.SIGNED, S.ESCROW_SETUP, S.AWAITING_DEPOSIT, S.ESCROW_FUNDED, S.PROVISIONING,
+                      S.READY_FOR_TESTING, S.ACCEPTANCE_TESTING, S.ACCEPTED, S.WON, S.SUPPORT_SLA, S.RENEWAL)
+)
+
 OPEN_STAGES: tuple[SalesStage, ...] = tuple(
     s for s in SalesStage if s not in ACTIVE_STAGES and s not in (S.ON_HOLD, S.LOST)
 )
@@ -135,6 +141,10 @@ class Opportunity(Base, UUIDMixin, AuditMixin, TenantMixin):
     # null = meets the minimum order; PENDING = below it, waiting for an admin; APPROVED = an admin accepted it.
     min_order_status: Mapped[str | None] = mapped_column(String(10), nullable=True)
     min_order_approved_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Availability line the GPUs come from, and how many units (of that line) are held for this deal
+    # while it is signed or later. Set at SIGNED, released if the deal goes back, is lost or deleted.
+    availability_offer_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    committed_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
     upfront_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     payment_structure: Mapped[str | None] = mapped_column(String(1), nullable=True)
     first_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)

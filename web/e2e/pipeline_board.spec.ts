@@ -29,6 +29,10 @@ test('pipeline board: substages, drag, hold, escrow, inventory lanes, table togg
         commercial_model: 'GPU_MONTHLY', expected_mrr: mrr, probability: 30, account_owner: 'E2E', ...extra,
       },
     })).json()).id as string;
+  // Signing takes GPUs from an availability line: give the deals one with room.
+  const line = await (await api.post(`${BASE}/v1/capacity/availability`, {
+    headers: auth, data: { gpu_model: 'H200', site: `E2E ${stamp}`, total_qty: 1000, available_qty: 1000 },
+  })).json();
   const small = await mk(8, '1000');
   const big = await mk(64, '9000');
   const noEscrow = await mk(16, '500', { sales_stage: 'SIGNED', probability: 80, escrow_required: false });
@@ -81,6 +85,8 @@ test('pipeline board: substages, drag, hold, escrow, inventory lanes, table togg
 
     // 3. WON asks for confirmation (and is the commission trigger).
     await lead.getByTestId(`card-${big}`).getByRole('combobox').selectOption('ACCEPTANCE_TESTING');
+    await page.getByTestId('line-picker').selectOption(line.id);
+    await page.getByTestId('commit-confirm').click();
     const inDeploy = page.getByTestId('column-DEPLOYMENT').getByTestId(`card-${big}`);
     await expect(inDeploy).toContainText('94%');
     const dialogs: string[] = [];
@@ -154,6 +160,7 @@ test('pipeline board: substages, drag, hold, escrow, inventory lanes, table togg
     await page.screenshot({ path: '/tmp/pipeline-board.png', fullPage: false });
   } finally {
     for (const id of [small, big, noEscrow]) await api.delete(`${BASE}/v1/sales/opportunities/${id}`, { headers: auth });
+    await api.delete(`${BASE}/v1/capacity/availability/${line.id}`, { headers: auth });
     await api.delete(`${BASE}/v1/customers/${cust.id}`, { headers: auth });
     await api.dispose();
   }

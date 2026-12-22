@@ -4,6 +4,8 @@ Reads require CUSTOMER_READ; writes require CUSTOMER_WRITE. Every write is
 recorded in the audit trail using the current user's subject as the actor.
 """
 
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,7 +15,8 @@ from neocloud.audit.service import record_audit
 from neocloud.auth.dependencies import CurrentUser, require_permission
 from neocloud.auth.rbac import Permission
 from neocloud.db.session import get_session
-from neocloud.domains.sales import models, schemas
+from neocloud.domains.capacity.models import AvailabilityOffer
+from neocloud.domains.sales import commitment, models, schemas
 
 router = APIRouter(prefix="/sales", tags=["Sales"])
 
@@ -105,6 +108,30 @@ def _check_stage_allowed(obj: models.Opportunity, stage) -> None:  # noqa: ANN00
         )
 
 
+@router.get("/opportunities/{opportunity_id}/availability-options")
+async def availability_options(
+    opportunity_id: str,
+    session: AsyncSession = Depends(get_session),
+    _: CurrentUser = Depends(require_permission(Permission.CUSTOMER_READ)),
+) -> list[dict]:
+    """Availability lines of the deal's GPU model, best fit first (the line it already holds comes first)."""
+    obj = await session.get(models.Opportunity, opportunity_id)
+    if obj is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Opportunity not found")
+    rows = (await session.execute(select(AvailabilityOffer))).scalars().all()
+    out = []
+    for o in rows:
+        if not commitment.same_platform(obj.gpu_model, o.gpu_model):
+            continue
+        need = commitment.units_needed(obj, o)
+        free = o.available_qty + ((obj.committed_qty or 0) if o.id == obj.availability_offer_id else 0)
+        out.append({"id": o.id, "gpu_model": o.gpu_model, "cooling": o.cooling, "site": o.site,
+                    "available_from": o.available_from, "available_qty": free, "quantity_unit": o.quantity_unit,
+                    "needed": need, "fits": free >= need, "current": o.id == obj.availability_offer_id})
+    out.sort(key=lambda r: (not r["current"], not r["fits"], r["available_from"] is not None, r["available_from"] or date.min))
+    return out
+
+
 @router.post("/opportunities/{opportunity_id}/approve-minimum", response_model=schemas.OpportunityRead)
 async def approve_minimum_order(
     opportunity_id: str,
@@ -173,6 +200,7 @@ async def update_opportunity(
 
     changes = payload.model_dump(exclude_unset=True)
     old_quantity = obj.quantity
+    old_offer = obj.availability_offer_id
     # Moving a deal to another stage (e.g. dragging it on the board) resets its
     # probability to that stage's default, unless the caller set one explicitly.
     new_stage = changes.get("sales_stage")
@@ -197,6 +225,9 @@ async def update_opportunity(
     _apply_minimum_order(obj, user, quantity_changed="quantity" in changes and changes["quantity"] != old_quantity)
     if "sales_stage" in changes:
         _check_stage_allowed(obj, changes["sales_stage"])
+    await commitment.sync(
+        session, obj, quantity_changed=obj.quantity != old_quantity,
+        offer_changed=obj.availability_offer_id != old_offer)
     obj.updated_by = user.subject
 
     await session.flush()
@@ -224,6 +255,7 @@ async def delete_opportunity(
     obj = await session.get(models.Opportunity, opportunity_id)
     if obj is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Opportunity not found")
+    await commitment.release(session, obj)
     await session.delete(obj)
     await record_audit(
         session,

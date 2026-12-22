@@ -61,10 +61,13 @@ async function request<T>(
     }
   }
   if (!resp.ok) {
+    const raw = body && typeof body === 'object' && 'detail' in body ? (body as { detail: unknown }).detail : null;
     const detail =
-      body && typeof body === 'object' && 'detail' in body
-        ? JSON.stringify((body as { detail: unknown }).detail)
-        : resp.statusText;
+      raw && typeof raw === 'object' && typeof (raw as { message?: unknown }).message === 'string'
+        ? (raw as { message: string }).message
+        : raw !== null
+          ? JSON.stringify(raw)
+          : resp.statusText;
     throw new ApiError(resp.status, detail, body);
   }
   return body as T;

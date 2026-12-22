@@ -11,6 +11,8 @@ import {
 } from '../salesStages';
 import { Badge, ErrorState, Modal, Spinner, type BadgeTone } from './ui';
 import { useToast, errMessage } from './toast';
+import AvailabilityLinePicker from './AvailabilityLinePicker';
+import { COMMITTED_STAGES } from '../salesStages';
 import DateInput from './DateInput';
 import { hasPermission } from '../permissions';
 import {
@@ -69,6 +71,8 @@ export interface Opportunity {
   payment_structure: string | null;
   first_delivery_date: string | null;
   latest_delivery_date: string | null;
+  availability_offer_id?: string | null;
+  committed_qty?: number | null;
   min_order_status?: 'PENDING' | 'APPROVED' | null;
   min_order_approved_by?: string | null;
 }
@@ -180,6 +184,7 @@ export default function OpportunityFormModal({
   const toast = useToast();
   const [form, setForm] = useState<OpportunityInput>(() => emptyOpportunity(stage));
   const lockCustomer = !!customerId && !editing;
+  const [lineId, setLineId] = useState<string | null>(null);
 
   const customersQuery = useQuery({
     queryKey: ['customers', 'lite'],
@@ -190,6 +195,7 @@ export default function OpportunityFormModal({
   // Fill the form each time it opens.
   useEffect(() => {
     if (!open) return;
+    setLineId(editing?.availability_offer_id ?? null);
     if (editing) {
       setForm({
         customer_id: editing.customer_id,
@@ -259,7 +265,7 @@ export default function OpportunityFormModal({
       payment_structure: blank(form.payment_structure),
       node_spec: blank(form.node_spec),
     };
-    if (editing) updateMut.mutate({ id: editing.id, payload });
+    if (editing) updateMut.mutate({ id: editing.id, payload: { ...payload, ...(COMMITTED_STAGES.includes(form.sales_stage) ? { availability_offer_id: lineId } : {}) } as Partial<OpportunityInput> });
     else createMut.mutate(payload);
   }
 
@@ -429,6 +435,9 @@ export default function OpportunityFormModal({
                 <option value="LOST" title={STAGE_HINT.LOST}>Lost</option>
               </select>
             </div>
+            {editing && COMMITTED_STAGES.includes(form.sales_stage) && (
+              <AvailabilityLinePicker opportunityId={editing.id} value={lineId} onChange={setLineId} />
+            )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="opp_start">Expected Start</label>

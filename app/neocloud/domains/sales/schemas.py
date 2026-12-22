@@ -56,6 +56,7 @@ class OpportunityUpdate(BaseModel):
     gpu_model: str | None = None
     sku_id: str | None = None
     quantity: int | None = Field(default=None, gt=0)
+    availability_offer_id: str | None = Field(default=None, max_length=36)
     expected_start: date | None = None
     duration_months: int | None = Field(default=None, gt=0)
     commercial_model: str | None = None
@@ -94,6 +95,8 @@ class OpportunityRead(OpportunityBase):
     id: str
     tenant_id: str | None = None
     stage_before_hold: str | None = None
+    availability_offer_id: str | None = None
+    committed_qty: int | None = None
     min_order_status: str | None = None
     min_order_approved_by: str | None = None
     created_at: datetime

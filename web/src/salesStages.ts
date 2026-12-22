@@ -86,3 +86,9 @@ export const STAGE_PROBABILITY: Record<Exclude<SalesStage, 'ON_HOLD'>, number> =
 /** Display name for any stage code, including ones this build doesn't know. */
 export const stageLabel = (s: string): string =>
   STAGE_LABEL[s as SalesStage] ?? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ');
+
+/** From the contract signature on, a deal holds its GPUs: they leave the availability list. */
+export const COMMITTED_STAGES: SalesStage[] = [
+  'SIGNED', 'ESCROW_SETUP', 'AWAITING_DEPOSIT', 'ESCROW_FUNDED', 'PROVISIONING', 'READY_FOR_TESTING',
+  'ACCEPTANCE_TESTING', 'ACCEPTED', 'WON', 'SUPPORT_SLA', 'RENEWAL',
+];

@@ -23,8 +23,17 @@ async def _opp(client: AsyncClient) -> dict:
     return r.json()
 
 
+async def _with_line(client: AsyncClient, opp: dict, model: str, qty: int = 100000) -> None:
+    """Signing takes the deal's GPUs from an availability line: give the deal one with room."""
+    line = (await client.post(f"{V1}/capacity/availability", json={
+        "gpu_model": model, "site": "Test", "total_qty": qty, "available_qty": qty})).json()
+    r = await client.patch(f"{V1}/sales/opportunities/{opp['id']}", json={"availability_offer_id": line["id"]})
+    assert r.status_code == 200, r.text
+
+
 async def test_stage_only_patch_moves_the_deal_and_leaves_everything_else(client: AsyncClient) -> None:
     opp = await _opp(client)
+    await _with_line(client, opp, "H200")
     assert opp["sales_stage"] == "NEW_LEAD"
     for stage in ("INTRO_CALL", "PROPOSAL_SENT", "UNDER_REVIEW", "WON", "UNDER_REVIEW", "LOST"):
         r = await client.patch(f"{V1}/sales/opportunities/{opp['id']}", json={"sales_stage": stage})

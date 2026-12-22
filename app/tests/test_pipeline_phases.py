@@ -44,8 +44,17 @@ async def _opp(client: AsyncClient, stage: str = "NEW_LEAD", probability: int = 
     return r.json()
 
 
+async def _with_line(client: AsyncClient, opp: dict, model: str, qty: int = 100000) -> None:
+    """Signing takes the deal's GPUs from an availability line: give the deal one with room."""
+    line = (await client.post(f"{V1}/capacity/availability", json={
+        "gpu_model": model, "site": "Test", "total_qty": qty, "available_qty": qty})).json()
+    r = await client.patch(f"{V1}/sales/opportunities/{opp['id']}", json={"availability_offer_id": line["id"]})
+    assert r.status_code == 200, r.text
+
+
 async def test_moving_sets_the_stage_probability_unless_given(client: AsyncClient) -> None:
     opp = await _opp(client)
+    await _with_line(client, opp, "B300")
     url = f"{V1}/sales/opportunities/{opp['id']}"
     for stage in FLOW[1:]:
         moved = (await client.patch(url, json={"sales_stage": stage.value})).json()
@@ -68,6 +77,7 @@ async def test_on_hold_keeps_probability_and_remembers_the_stage(client: AsyncCl
 async def test_escrow_substages_are_refused_without_an_escrow_account(client: AsyncClient) -> None:
     opp = await _opp(client, stage="SIGNED", probability=80, escrow_required=False)
     assert opp["escrow_required"] is False
+    await _with_line(client, opp, "B300")
     url = f"{V1}/sales/opportunities/{opp['id']}"
     r = await client.patch(url, json={"sales_stage": "ESCROW_SETUP"})
     assert r.status_code == 422 and "escrow" in r.json()["detail"].lower()
@@ -75,6 +85,7 @@ async def test_escrow_substages_are_refused_without_an_escrow_account(client: As
     # Default is escrow on.
     other = await _opp(client, stage="SIGNED", probability=80)
     assert other["escrow_required"] is True
+    await _with_line(client, other, "B300")
     assert (await client.patch(f"{V1}/sales/opportunities/{other['id']}", json={"sales_stage": "ESCROW_SETUP"})).status_code == 200
 
 

@@ -284,6 +284,8 @@ async def add_lot(order_id: str, payload: schemas.LotInput, session: Session, us
         expected_operational=payload.expected_operational,
         actual_delivery=payload.actual_delivery,
         actual_operational=payload.actual_operational,
+        carrier=payload.carrier, tracking_ref=payload.tracking_ref, shipped_on=payload.shipped_on,
+        received_at_dc=payload.received_at_dc,
         notes=payload.notes,
         created_by=user.subject,
         updated_by=user.subject,
@@ -330,11 +332,19 @@ async def update_lot(
         lot.status = ProcurementStatus.DELIVERED
     lot.updated_by = user.subject
     await session.flush()
+    await _sync_deployment(session, order, user)
     await record_audit(
         session, action="update_lot", entity_type=ENTITY, entity_id=order.id, actor=user.subject,
         new_value={"lot_id": lot.id, **payload.model_dump(mode="json", exclude_unset=True)},
     )
     return mask_order(_serialize(order, await _lots(session, order.id)), user)
+
+
+async def _sync_deployment(session: AsyncSession, order: SupplyOrder, user) -> None:  # noqa: ANN001
+    """Lot dates close the matching logistics steps of the deployment (delivered, shipped, received at the DC)."""
+    if order.deployment_id:
+        from neocloud.domains.deployments import service as dep_service
+        await dep_service.sync_from_lots(session, order.deployment_id, user.subject)
 
 
 @router.delete("/orders/{order_id}/lots/{lot_id}", response_model=schemas.SupplyOrderRead)

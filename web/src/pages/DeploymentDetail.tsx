@@ -21,6 +21,7 @@ export default function DeploymentDetail() {
   const toast = useToast();
   const canWrite = hasPermission('deployment.write');
   const [tab, setTab] = useState<Tab>('checklist');
+  const [folders, setFolders] = useState<Array<{ name: string; url: string }> | null>(null);
   const q = useQuery({ queryKey: ['deployment', id], queryFn: () => api.get<Detail>(`/v1/deployments/${id}`) });
   // Every change returns the whole deployment: put it in the cache.
   const apply = (d: Detail) => { qc.setQueryData(['deployment', id], d); qc.invalidateQueries({ queryKey: ['deployments'] }); qc.invalidateQueries({ queryKey: ['capacity', 'availability'] }); };
@@ -28,6 +29,10 @@ export default function DeploymentDetail() {
   const patch = useMutation({
     mutationFn: (body: Record<string, unknown>) => api.patch<Detail>(`/v1/deployments/${id}`, body),
     onSuccess: apply, onError: fail('Could not save'),
+  });
+  const drive = useMutation({
+    mutationFn: () => api.post<{ folders: Array<{ name: string; url: string }> }>(`/v1/deployments/${id}/drive-folder`, {}),
+    onSuccess: (r) => setFolders(r.folders), onError: fail('Could not open the Drive folders'),
   });
 
   if (q.isLoading) return <Spinner label="Loading deployment…" />;
@@ -53,13 +58,22 @@ export default function DeploymentDetail() {
             {d.owner && <><span>·</span><span>Owner: <span className="text-white">{d.owner}</span></span></>}
           </div>
         </div>
+        <div className="flex items-center gap-2">
+        {canWrite && <button type="button" className="btn-ghost text-sm" data-testid="drive-folders" disabled={drive.isPending} onClick={() => drive.mutate()}>{drive.isPending ? 'Opening…' : 'Drive folders'}</button>}
         {canWrite && (
           <button type="button" className={`btn-ghost text-sm ${cancelled ? '' : 'text-flamingo'}`}
             onClick={() => { if (cancelled || confirm('Cancel this deployment? It leaves the availability list.')) patch.mutate({ cancelled: !cancelled }); }}>
             {cancelled ? 'Reopen' : 'Cancel deployment'}
           </button>
         )}
+        </div>
       </div>
+      <Modal open={!!folders} onClose={() => setFolders(null)} title="Drive folders">
+        <div className="flex flex-col gap-2" data-testid="drive-links">
+          <p className="text-sm text-grape-soft">Supply Chain / {d.code}. Put each contract, invoice, policy and checklist in the folder of the party it belongs to.</p>
+          {folders?.map((f) => <a key={f.url} href={f.url} target="_blank" rel="noreferrer" className="text-cyan hover:underline">{f.name}</a>)}
+        </div>
+      </Modal>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-4" data-testid="dep-summary">
         <div className="card flex flex-col gap-1 p-4">
@@ -335,6 +349,15 @@ function CostModal({ d, cost, onClose, onSaved }: { d: Detail; cost: Cost | null
     status: cost?.status ?? 'PLANNED', invoice_ref: cost?.invoice_ref ?? '', fx_note: cost?.fx_note ?? '',
   });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  // The contract is in USD and paid in BRL at the PTAX: the rate gives the reais paid and is kept in the note.
+  const [ptax, setPtax] = useState('');
+  const usd = Number(f.amount_paid || f.amount_planned || 0);
+  const brl = Number(ptax) > 0 && usd > 0 ? usd * Number(ptax) : 0;
+  function setRate(v: string) {
+    setPtax(v);
+    const r = Number(v), u = Number(f.amount_paid || f.amount_planned || 0);
+    if (r > 0 && u > 0) setF({ ...f, fx_note: `R$ ${(u * r).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} at PTAX ${v}` });
+  }
   const save = useMutation({
     mutationFn: () => {
       const body = { category: f.category, description: f.description.trim(), supplier_name: f.supplier_name.trim() || null, currency: f.currency,
@@ -359,6 +382,12 @@ function CostModal({ d, cost, onClose, onSaved }: { d: Detail; cost: Cost | null
           <div><label className="label" htmlFor="c_due">Due date</label><DateInput id="c_due" className="input" value={f.due_date} onChange={set('due_date')} /></div>
           <div><label className="label" htmlFor="c_pdate">Paid on</label><DateInput id="c_pdate" className="input" value={f.paid_date} onChange={set('paid_date')} /></div>
           <div><label className="label" htmlFor="c_fx">Exchange rate note</label><input id="c_fx" className="input" value={f.fx_note} onChange={set('fx_note')} placeholder="PTAX sell rate used" /></div>
+          {f.currency === 'USD' && (
+            <div><label className="label" htmlFor="c_ptax">PTAX (R$ per US$)</label>
+              <input id="c_ptax" className="input" type="number" min={0} step="0.0001" value={ptax} onChange={(e) => setRate(e.target.value)} />
+              {brl > 0 && <span className="text-xs text-grape-soft">= R$ {brl.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>}
+            </div>
+          )}
         </div>
         <div className="flex justify-end gap-3"><button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn-primary" disabled={save.isPending}>Save</button></div>

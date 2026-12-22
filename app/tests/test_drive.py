@@ -286,3 +286,20 @@ async def test_documents_filed_at_the_same_time_share_one_folder_tree(session):
     names = [v["name"] for v in drive.items.values() if v["folder"] and v["parent"] not in (None,)]
     assert names.count("Clients") == 1 and names.count("Foxgaroo") == 1 and names.count("2026-11-Deal") == 1
     assert sorted(n for n in names if n in ("MSA", "Order Form", "Escrow Agreement")) == ["Escrow Agreement", "MSA", "Order Form"]
+
+
+async def test_deployment_folders_are_created_once_per_party(client, env) -> None:
+    from tests.test_deployments import POSITIVO
+    st, fake, _ = env
+    dep = (await client.post(f"{V1}/deployments", json=POSITIVO)).json()
+    r = await client.post(f"{V1}/deployments/{dep['id']}/drive-folder")
+    assert r.status_code == 409  # Drive not connected yet
+    await _connect(client)
+    await client.put(f"{V1}/drive/root", json={"folder": "https://drive.google.com/drive/folders/ROOTFOLDER123"})
+    first = (await client.post(f"{V1}/deployments/{dep['id']}/drive-folder")).json()["folders"]
+    names = [f["name"] for f in first]
+    assert names == ["All documents", "General", "Supermicro", "Positivo", "Bull", "Ascenty"]
+    again = (await client.post(f"{V1}/deployments/{dep['id']}/drive-folder")).json()["folders"]
+    assert [f["url"] for f in again] == [f["url"] for f in first]  # no duplicates on a second click
+    paths = {fake.path_of(u["url"].rsplit("/", 1)[1]) for u in first}
+    assert f"CRM TensorBay/Supply Chain/{dep['code']} {dep['name']}/Positivo" in paths

@@ -267,3 +267,39 @@ async def test_the_new_role_is_assignable_and_supplier_roles_exist(client: Async
     assert Permission.SUPPLY_COST_READ not in sales and Permission.DEPLOYMENT_READ not in sales and Permission.SUPPLIER_READ not in sales
     s = await client.post(f"{V1}/suppliers", json={"name": "Bull", "tier": "INTEGRATOR", "country": "BR"})
     assert s.status_code == 201 and s.json()["tier"] == "INTEGRATOR"
+
+
+async def test_payment_steps_and_cost_lines_follow_each_other(client: AsyncClient):
+    dep = await _create(client)
+    got = await _set(client, dep, "P1_PAID", actual_date="2027-01-15")
+    c1 = next(c for c in got["costs"] if c["milestone_code"] == "P1_PAID")
+    c2 = next(c for c in got["costs"] if c["milestone_code"] == "P2_PAID")
+    assert (c1["status"], c1["paid_date"], c1["amount_paid"]) == ("PAID", "2027-01-15", c1["amount_planned"])
+    assert c2["status"] == "PLANNED"
+    got = await _set(client, dep, "P1_PAID", status="IN_PROGRESS")  # reopened: the automatic payment is undone
+    assert next(c for c in got["costs"] if c["milestone_code"] == "P1_PAID")["status"] == "PLANNED"
+    r = await client.patch(f"{D}/{dep['id']}/costs/{c2['id']}", json={"status": "PAID", "paid_date": "2027-03-01", "fx_note": "R$ 1 at PTAX 5.40"})
+    assert r.status_code == 200, r.text
+    p2 = _m(r.json(), "P2_PAID")
+    assert (p2["status"], p2["actual_date"]) == ("DONE", "2027-03-01")
+
+
+async def test_lot_shipment_dates_close_the_logistics_steps(client: AsyncClient):
+    dep = await _create(client)
+    order = (await client.post(f"{V1}/capacity/orders", json={
+        "reference": "Positivo", "gpu_model": "B300", "servers": 64, "deployment_id": dep["id"]})).json()
+    lot = order["lots"][0]
+    r = await client.patch(f"{V1}/capacity/orders/{order['id']}/lots/{lot['id']}", json={
+        "actual_delivery": "2027-08-10", "carrier": "TNT", "tracking_ref": "BR123", "shipped_on": "2027-08-20"})
+    assert r.status_code == 200, r.text
+    assert r.json()["lots"][0]["carrier"] == "TNT"
+    got = (await client.get(f"{D}/{dep['id']}")).json()
+    assert (_m(got, "DELIVERED_MAO")["status"], _m(got, "DELIVERED_MAO")["actual_date"]) == ("DONE", "2027-08-10")
+    assert (_m(got, "SHIPPED")["status"], _m(got, "SHIPPED")["actual_date"]) == ("DONE", "2027-08-20")
+    assert _m(got, "AT_DC")["status"] != "DONE"
+    _as(Role.SALES)
+    try:
+        o = (await client.get(f"{V1}/capacity/orders/{order['id']}")).json()
+        assert o["lots"][0]["carrier"] is None and o["lots"][0]["tracking_ref"] is None
+    finally:
+        _admin()

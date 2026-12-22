@@ -177,3 +177,59 @@ async def sync_availability(session: AsyncSession, dep: Deployment, ms: list[Dep
         values["available_qty"] = max(qty - await committed_on(session, offer.id), 0)  # keep what signed deals hold
         for k, v in values.items():
             setattr(offer, k, v)
+
+
+async def costs_for_milestone(session: AsyncSession, dep_id: str, code: str) -> list[DeploymentCost]:
+    return list((await session.execute(select(DeploymentCost).where(
+        DeploymentCost.deployment_id == dep_id, DeploymentCost.milestone_code == code))).scalars().all())
+
+
+async def sync_costs_from_milestone(session: AsyncSession, dep: Deployment, m: DeploymentMilestone,
+                                    *, was_done: bool, old_actual: date | None) -> list[str]:
+    """A payment step marked done pays its linked cost lines; reopening it undoes what that did (and only that)."""
+    notes: list[str] = []
+    for c in await costs_for_milestone(session, dep.id, m.code):
+        if m.status == "DONE" and c.status != "PAID":
+            c.status, c.paid_date = "PAID", m.actual_date or date.today()
+            if c.amount_paid is None:
+                c.amount_paid = c.amount_planned
+            notes.append(c.description)
+        elif m.status != "DONE" and was_done and c.status == "PAID" and c.paid_date == old_actual and c.amount_paid == c.amount_planned:
+            c.status, c.paid_date, c.amount_paid = "PLANNED", None, None
+    return notes
+
+
+async def sync_milestone_from_cost(session: AsyncSession, dep: Deployment, ms: list[DeploymentMilestone], c: DeploymentCost) -> bool:
+    """Paying a cost line closes the step it belongs to (Installment 1 paid, Setup fee paid...)."""
+    if c.status != "PAID" or not c.milestone_code:
+        return False
+    m = next((x for x in ms if x.code == c.milestone_code), None)
+    if m is None or m.status == "DONE":
+        return False
+    m.status, m.actual_date = "DONE", c.paid_date or date.today()
+    return True
+
+
+# Lot date -> logistics step. A step closes on the latest date once every lot of the linked orders has it.
+_LOT_STEPS = (("actual_delivery", "DELIVERED_MAO"), ("shipped_on", "SHIPPED"), ("received_at_dc", "AT_DC"))
+
+
+async def sync_from_lots(session: AsyncSession, dep_id: str, actor: str) -> None:
+    from neocloud.domains.capacity.models import IncomingCapacity, SupplyOrder
+    lots = list((await session.execute(
+        select(IncomingCapacity).join(SupplyOrder, IncomingCapacity.order_id == SupplyOrder.id)
+        .where(SupplyOrder.deployment_id == dep_id))).scalars().all())
+    if not lots:
+        return
+    dep, ms = await load(session, dep_id)
+    changed = False
+    for attr, code in _LOT_STEPS:
+        m = next((x for x in ms if x.code == code), None)
+        dates = [getattr(lot, attr) for lot in lots]
+        if m is None or m.status == "DONE" or any(d is None for d in dates):
+            continue
+        m.status, m.actual_date, m.updated_by = "DONE", max(dates), actor
+        changed = True
+    if changed:
+        await session.flush()
+        await refresh(session, dep, ms)

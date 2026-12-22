@@ -17,6 +17,8 @@ def mask_order(out: schemas.SupplyOrderRead, user: CurrentUser) -> schemas.Suppl
     if not user.has_permission(Permission.SUPPLIER_READ):  # supplier identity is internal
         out.supplier_id = None
         out.supplier_quote = None
+        for lot in out.lots:
+            lot.carrier = lot.tracking_ref = None
     return out
 
 

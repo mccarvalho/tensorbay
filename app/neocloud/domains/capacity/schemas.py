@@ -130,6 +130,10 @@ class LotInput(BaseModel):
     expected_operational: date | None = None
     actual_delivery: date | None = None
     actual_operational: date | None = None
+    carrier: str | None = Field(default=None, max_length=128)
+    tracking_ref: str | None = Field(default=None, max_length=128)
+    shipped_on: date | None = None
+    received_at_dc: date | None = None
     notes: str | None = None
 
 
@@ -142,6 +146,10 @@ class LotUpdate(BaseModel):
     expected_operational: date | None = None
     actual_delivery: date | None = None
     actual_operational: date | None = None
+    carrier: str | None = Field(default=None, max_length=128)
+    tracking_ref: str | None = Field(default=None, max_length=128)
+    shipped_on: date | None = None
+    received_at_dc: date | None = None
     notes: str | None = None
 
 
@@ -207,6 +215,10 @@ class LotRead(BaseModel):
     expected_operational: date | None
     actual_delivery: date | None
     actual_operational: date | None
+    carrier: str | None = None
+    tracking_ref: str | None = None
+    shipped_on: date | None = None
+    received_at_dc: date | None = None
     notes: str | None
 
 

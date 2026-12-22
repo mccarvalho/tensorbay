@@ -66,6 +66,11 @@ class IncomingCapacity(Base, UUIDMixin, AuditMixin):
         nullable=True, index=True,
     )
     lot_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Shipment from the assembly site to the data center (Supply Chain).
+    carrier: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    tracking_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    shipped_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    received_at_dc: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
 class SupplyOrder(Base, UUIDMixin, AuditMixin):

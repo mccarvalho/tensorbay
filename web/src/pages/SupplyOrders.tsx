@@ -17,6 +17,7 @@ interface Lot {
   id: string; lot_label: string | null; quantity: number; servers: number | null; status: ProcurementStatus;
   expected_delivery: string | null; expected_operational: string | null;
   actual_delivery: string | null; actual_operational: string | null; notes: string | null;
+  carrier?: string | null; tracking_ref?: string | null; shipped_on?: string | null; received_at_dc?: string | null;
 }
 interface SupplyOrder {
   id: string; reference: string; supplier_id: string | null; supplier_quote: string | null;
@@ -405,6 +406,7 @@ function LotModal({ order, lot, onClose, onSaved }: { order: SupplyOrder; lot: L
     status: lot?.status ?? (order.status === 'NEGOTIATING' ? 'NEGOTIATING' : 'ORDERED') as ProcurementStatus,
     expected_delivery: lot?.expected_delivery ?? '', expected_operational: lot?.expected_operational ?? '',
     actual_delivery: lot?.actual_delivery ?? '', actual_operational: lot?.actual_operational ?? '', notes: lot?.notes ?? '',
+    carrier: lot?.carrier ?? '', tracking_ref: lot?.tracking_ref ?? '', shipped_on: lot?.shipped_on ?? '', received_at_dc: lot?.received_at_dc ?? '',
   });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const save = useMutation({
@@ -413,6 +415,7 @@ function LotModal({ order, lot, onClose, onSaved }: { order: SupplyOrder; lot: L
         label: orNull(f.label), servers: Number(f.servers), status: f.status,
         expected_delivery: orNull(f.expected_delivery), expected_operational: orNull(f.expected_operational),
         actual_delivery: orNull(f.actual_delivery), actual_operational: orNull(f.actual_operational), notes: orNull(f.notes),
+        carrier: orNull(f.carrier), tracking_ref: orNull(f.tracking_ref), shipped_on: orNull(f.shipped_on), received_at_dc: orNull(f.received_at_dc),
       };
       return lot
         ? api.patch<SupplyOrder>(`/v1/capacity/orders/${order.id}/lots/${lot.id}`, body)
@@ -444,6 +447,18 @@ function LotModal({ order, lot, onClose, onSaved }: { order: SupplyOrder; lot: L
           <div><label className="label" htmlFor="lot_ad">Delivered on</label><DateInput id="lot_ad" className="input" value={f.actual_delivery} onChange={set('actual_delivery')} /></div>
           <div><label className="label" htmlFor="lot_ao">Operational on</label><DateInput id="lot_ao" className="input" value={f.actual_operational} onChange={set('actual_operational')} /></div>
         </div>
+        {order.deployment_id && (
+          <div className="flex flex-col gap-2">
+            <span className="eyebrow">SHIPMENT TO THE DATA CENTER</span>
+            <p className="text-xs text-grape-soft">These dates close the matching steps of the deployment checklist (Delivered in Manaus, Shipped, Received at the data center) once every lot has them.</p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div><label className="label" htmlFor="lot_carrier">Carrier</label><input id="lot_carrier" className="input" value={f.carrier} onChange={set('carrier')} /></div>
+              <div><label className="label" htmlFor="lot_track">Tracking / waybill</label><input id="lot_track" className="input" value={f.tracking_ref} onChange={set('tracking_ref')} /></div>
+              <div><label className="label" htmlFor="lot_ship">Shipped on</label><DateInput id="lot_ship" className="input" value={f.shipped_on} onChange={set('shipped_on')} /></div>
+              <div><label className="label" htmlFor="lot_dc">Received at the data center</label><DateInput id="lot_dc" className="input" value={f.received_at_dc} onChange={set('received_at_dc')} /></div>
+            </div>
+          </div>
+        )}
         <div><label className="label" htmlFor="lot_notes">Notes</label><textarea id="lot_notes" className="input" rows={2} value={f.notes} onChange={set('notes')} /></div>
         <div className="flex justify-end gap-3">
           {lot && <button type="button" className="btn-ghost mr-auto text-flamingo" disabled={del.isPending}

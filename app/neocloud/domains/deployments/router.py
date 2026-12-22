@@ -13,7 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from neocloud.audit.service import record_audit
 from neocloud.auth.dependencies import CurrentUser, require_permission
 from neocloud.auth.rbac import Permission
+from neocloud.core.config import Settings, get_settings
 from neocloud.db.session import get_session
+from neocloud.domains.drive import service as drive_service
 from neocloud.domains.capacity.models import AvailabilityOffer, IncomingCapacity, SupplyOrder
 from neocloud.domains.deployments import handover, schemas, service, templates
 from neocloud.domains.deployments.models import (
@@ -237,6 +239,7 @@ async def update_milestone(deployment_id: str, milestone_id: str, payload: schem
     if m is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Milestone not found")
     changes = payload.model_dump(exclude_unset=True)
+    was_done, old_actual = m.status == MilestoneStatus.DONE, m.actual_date
     for k, v in changes.items():
         if k in ("name", "status") and v is None:
             continue
@@ -251,6 +254,10 @@ async def update_milestone(deployment_id: str, milestone_id: str, payload: schem
     if m.status != MilestoneStatus.BLOCKED:
         m.blocked_reason = None
     m.updated_by = user.subject
+    paid = await service.sync_costs_from_milestone(session, dep, m, was_done=was_done, old_actual=old_actual)
+    if paid:
+        session.add(DeploymentUpdate(deployment_id=dep.id, author=user.email or user.subject, created_by=user.subject, updated_by=user.subject,
+                                     body=f"{m.name}: marked as paid in Costs ({', '.join(paid)})."))
     await session.flush()
     await service.refresh(session, dep, ms)
     await record_audit(session, action="update_milestone", entity_type=ENTITY, entity_id=dep.id, actor=user.subject,
@@ -314,7 +321,12 @@ async def update_cost(deployment_id: str, cost_id: str, payload: schemas.CostUpd
         setattr(cost, k, v)
     if cost.status == "PAID" and cost.paid_date is None:
         cost.paid_date = date.today()
+    if cost.status == "PAID" and cost.amount_paid is None:
+        cost.amount_paid = cost.amount_planned
     cost.updated_by = user.subject
+    if await service.sync_milestone_from_cost(session, dep, ms, cost):
+        await session.flush()
+        await service.refresh(session, dep, ms)
     await session.flush()
     await record_audit(session, action="update_cost", entity_type=ENTITY, entity_id=dep.id, actor=user.subject,
                        new_value={"cost": cost.id, **payload.model_dump(mode="json", exclude_unset=True)})
@@ -359,3 +371,40 @@ async def hand_over_to_inventory(deployment_id: str, payload: schemas.HandoverIn
                                  body=f"Handed over to Inventory: {res['servers']} servers, {res['gpus']} GPUs in cluster {res['cluster']}."))
     await record_audit(session, action="handover", entity_type=ENTITY, entity_id=dep.id, actor=user.subject, new_value=res)
     return res
+
+
+# --------------------------------------------------------------------------- #
+# Drive folders: Supply Chain/<deployment>/<party>/
+# --------------------------------------------------------------------------- #
+SUPPLY_CHAIN_FOLDER = "Supply Chain"
+_DRIVE_URL = "https://drive.google.com/drive/folders/"
+
+
+@router.post("/{deployment_id}/drive-folder")
+async def ensure_drive_folders(deployment_id: str, session: Session, user: WriteUser, cfg: Annotated[Settings, Depends(get_settings)]) -> dict:
+    """Find or create the deployment's folder and one subfolder per party (and one for general documents)."""
+    dep, _ms = await _dep(session, deployment_id)
+    parties = (await session.execute(select(DeploymentParty).where(DeploymentParty.deployment_id == dep.id)
+                                     .order_by(DeploymentParty.created_at))).scalars().all()
+    conn = await drive_service.get_connection(session)
+    drive = drive_service.make_drive(cfg, conn)
+    if conn is None or drive is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Google Drive is not connected. Connect it on the Documents page first.")
+    if not conn.root_folder_id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Choose the Drive root folder on the Documents page first.")
+    base = [SUPPLY_CHAIN_FOLDER, drive_service.safe_name(f"{dep.code} {dep.name}")]
+    try:
+        main = await drive_service.ensure_path(session, drive, conn.root_folder_id, base, user.subject)
+        out = [{"name": "All documents", "url": _DRIVE_URL + main}]
+        for name in ["General", *dict.fromkeys(p.name for p in parties)]:
+            fid = await drive_service.ensure_path(session, drive, conn.root_folder_id, [*base, name], user.subject)
+            out.append({"name": name, "url": _DRIVE_URL + fid})
+    except drive_service.DriveError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        if drive_service.is_revoked(exc):
+            conn.needs_reconnect = True
+            raise HTTPException(status.HTTP_409_CONFLICT, "Google access was revoked or expired. Reconnect Google Drive.") from exc
+        from neocloud.domains.drive.router import _google_message
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Could not reach Google Drive: {_google_message(exc)}") from exc
+    return {"folders": out}

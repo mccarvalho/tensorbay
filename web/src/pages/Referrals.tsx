@@ -24,10 +24,10 @@ export default function Referrals() {
   const [editing, setEditing] = useState<Referral | 'new' | null>(null);
   const q = useQuery({ queryKey: ['referrals'], queryFn: () => api.get<Referral[]>('/v1/sales/referrals') });
 
-  // One button: files the agreement in Drive (Referrals/<partner>/, replacing an earlier copy) and opens it.
+  // One button: files the agreement in Drive (Referrals/<partner>/, replacing an earlier copy).
   const agreement = useMutation({
     mutationFn: (r: Referral) => api.post<{ file_name: string; drive_url: string | null }>(`/v1/sales/referrals/${r.id}/agreement/drive`, {}),
-    onSuccess: (r) => { toast.success(`Agreement saved in Google Drive (${r.file_name})`); if (r.drive_url) window.open(r.drive_url, '_blank'); },
+    onSuccess: (r) => toast.success(`Agreement saved in Google Drive (${r.file_name})`),
     onError: (e) => toast.error(errMessage(e, 'Could not save the agreement to Drive')),
   });
 

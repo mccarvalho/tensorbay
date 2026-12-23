@@ -24,18 +24,11 @@ export default function Referrals() {
   const [editing, setEditing] = useState<Referral | 'new' | null>(null);
   const q = useQuery({ queryKey: ['referrals'], queryFn: () => api.get<Referral[]>('/v1/sales/referrals') });
 
+  // One button: files the agreement in Drive (Referrals/<partner>/, replacing an earlier copy) and opens it.
   const agreement = useMutation({
-    mutationFn: async (r: Referral) => {
-      const { blob, filename } = await api.download(`/v1/sales/referrals/${r.id}/agreement`);
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob); a.download = filename; a.click();
-    },
-    onError: (e) => toast.error(errMessage(e, 'Could not generate the agreement')),
-  });
-  const toDrive = useMutation({
-    mutationFn: (r: Referral) => api.post<{ drive_url: string | null }>(`/v1/sales/referrals/${r.id}/agreement/drive`, {}),
-    onSuccess: (r) => { toast.success('Agreement saved in Google Drive'); if (r.drive_url) window.open(r.drive_url, '_blank'); },
-    onError: (e) => toast.error(errMessage(e, 'Could not save to Drive')),
+    mutationFn: (r: Referral) => api.post<{ file_name: string; drive_url: string | null }>(`/v1/sales/referrals/${r.id}/agreement/drive`, {}),
+    onSuccess: (r) => { toast.success(`Agreement saved in Google Drive (${r.file_name})`); if (r.drive_url) window.open(r.drive_url, '_blank'); },
+    onError: (e) => toast.error(errMessage(e, 'Could not save the agreement to Drive')),
   });
 
   const cols: Array<Column<Referral>> = [
@@ -46,8 +39,7 @@ export default function Referrals() {
     { key: 'status', header: '', render: (r) => <Badge tone={r.status === 'ACTIVE' ? 'success' : 'neutral'}>{r.status}</Badge> },
     { key: 'a', header: '', className: 'text-right', render: (r) => (
       <span className="flex justify-end gap-2">
-        {canDoc && <button type="button" className="btn-ghost px-2.5 py-1 text-xs" data-testid={`agreement-${r.id}`} disabled={agreement.isPending} onClick={() => agreement.mutate(r)}>Agreement (DOCX)</button>}
-        {canDoc && <button type="button" className="btn-ghost px-2.5 py-1 text-xs" disabled={toDrive.isPending} onClick={() => toDrive.mutate(r)}>Save to Drive</button>}
+        {canDoc && <button type="button" className="btn-ghost px-2.5 py-1 text-xs" data-testid={`agreement-${r.id}`} disabled={agreement.isPending} onClick={() => agreement.mutate(r)}>{agreement.isPending ? 'Saving…' : 'Agreement → Drive'}</button>}
         {canWrite && <button type="button" className="btn-ghost px-2.5 py-1 text-xs" data-testid={`edit-${r.id}`} onClick={() => setEditing(r)}>Edit</button>}
       </span>) },
   ];

@@ -27,8 +27,13 @@ test('register a referral and download its agreement', async ({ page, playwright
     const row = page.getByRole('row', { name: new RegExp(`E2E Partner ${stamp}`) });
     await expect(row).toBeVisible();
     const id = (await (await api.get(`${BASE}/v1/sales/referrals`, { headers: auth })).json()).find((r: { name: string }) => r.name === name).id;
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId(`agreement-${id}`).click()]);
-    expect(download.suggestedFilename()).toMatch(/^TB-PARTNER-.*\.docx$/);
+    // The single button files the agreement in Drive (mocked here so the test leaves nothing in the real Drive).
+    await page.route('**/agreement/drive', (route) => route.fulfill({ json: { file_name: 'TB-PARTNER-X.docx', drive_url: null } }));
+    const [req] = await Promise.all([page.waitForRequest(`**/v1/sales/referrals/${id}/agreement/drive`), page.getByTestId(`agreement-${id}`).click()]);
+    expect(req.method()).toBe('POST');
+    // The agreement itself is still generated from the same data.
+    const doc = await api.get(`${BASE}/v1/sales/referrals/${id}/agreement`, { headers: auth });
+    expect(doc.headers()['content-disposition']).toMatch(/TB-PARTNER-.*\.docx/);
     // The referral can be picked on a deal.
     const people = await (await api.get(`${BASE}/v1/sales/people`, { headers: auth })).json();
     expect(people.some((p: { id: string; type: string }) => p.id === id && p.type === 'FINDER')).toBe(true);

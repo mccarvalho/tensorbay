@@ -5,7 +5,7 @@ _Last updated: 2026-12-23_
 ## Current state (2026-12-16)
 
 **Prod** runs API image `f8c7d82`, Alembic head `f4a5b6c7d8e9`.
-**Dev is ahead** with the Supply Chain work, the email-to-lead flow and the commercial adjustments of the sales meeting (Alembic head `e9f0a1b2c3d4`). Nothing of it is in prod yet:
+**Dev is ahead** with the Supply Chain work, the email-to-lead flow and the commercial adjustments of the sales meeting (Alembic head `f0a1b2c3d4e5`). Nothing of it is in prod yet:
 it waits for the user's "pode subir".
 
 | | Dev | Prod |
@@ -88,9 +88,9 @@ Tracks the GPUs TensorBay buys, from the energy / data center contract to the fi
 - Migrations: `a5b6c7d8e9f0` (deployments), `b6c7d8e9f0a1` (deal availability line + held units), `c7d8e9f0a1b2` (lot shipment).
 
 **To take it to prod** (after approval), in this order: (1) `terraform apply -target=module.identity.aws_cognito_user_group.rbac`
-with `backend-prod.hcl` / `envs/prod.tfvars`; (2) copy the dev image to prod ECR and run the 5 migrations (`a5b6…` to `e9f0…`); (3) force a new
+with `backend-prod.hcl` / `envs/prod.tfvars`; (2) copy the dev image to prod ECR and run the 6 migrations (`a5b6…` to `f0a1…`); (3) force a new
 deployment; (4) build and sync the prod web; (5) load DEP-001 and the Positivo order (`POST /v1/deployments`,
-`POST /v1/capacity/orders` with `deployment_id`) and set the Positivo supplier tier to ASSEMBLER; (6) remove the
+`POST /v1/capacity/orders` with `deployment_id`) and set the Positivo supplier tier to ASSEMBLER; (6) upload the v2 referral form to the prod KB (`aws s3 cp ... s3://<prod data bucket>/kb/templates/REFERRAL.docx`); (7) remove the
 "Prod E2E Oracle" test supplier only with the user's OK.
 
 ### Also in dev only: email to lead and the sales-meeting adjustments
@@ -104,6 +104,20 @@ deployment; (4) build and sync the prod web; (5) load DEP-001 and the Positivo o
 - **Availability list**: min and max price per GPU-hour (`/v1/capacity/availability/price-range`: a new deal starts at the maximum;
   below the minimum it is PENDING until an admin approves, `POST .../approve-price`, and cannot pass the proposal or get commitment documents),
   Inventory data center link and address (the data center now has street, city, state, postal code, country). Lines managed by a deployment allow editing prices and address only.
+
+### Documents filled from the new fields (dev only)
+
+- **Order Form / MSA / Escrow / NDA** now also fill: the Rate (exactly the price per GPU-hour), the MSA date (new `msa_date` on the
+  opportunity, set when the deal reaches SIGNED, editable), the Order Effective Date, the 30th-Business-Day cutoff and the 5th-Business-Day
+  receipt deadline (`documents/businessdays.py`: Monday to Friday without US federal holidays; marked `[draft]`), the remaining-payment
+  installments (A and C monthly, B quarterly, D none; marked `[draft]`), the facility (full address of the data center of the availability
+  line chosen on the opportunity), TensorBay's account manager in the Escrow contacts, the Escrow B.2 amounts (committed, paid, outstanding),
+  TensorBay's bank in the Order Form payment instructions (JPMorgan Chase, routing and account in `deal.TENSORBAY`; SWIFT and everything about the
+  escrow stay blank) and the NDA Effective Date. With no MSA date those dates stay blank.
+- **Referral Agreement** (v2, flat 3%): `GET /v1/sales/referrals/{id}/agreement` (DOCX) and `POST .../agreement/drive` (`Referrals/<partner>/`).
+  The partner card (Commercial > Referrals) holds legal name, form, jurisdiction, registration, address and signatory (`f0a1b2c3d4e5`).
+  The v2 form must be in the KB of each environment: `kb/templates/REFERRAL.docx` (dev done; the v1 is archived in `kb/archive/`).
+- AI drafts (Proposal, PoC, LOI, Acceptance, Contract) get the price, payment, facility, AM and AE; referral, supplier, costs and price ranges are never sent.
 
 ### Deploying (what was done for each release)
 1. Push `main` → CD builds the dev API image (tag = full commit SHA) and deploys dev web.

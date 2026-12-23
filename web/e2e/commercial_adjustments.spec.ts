@@ -49,8 +49,9 @@ test('price range proposes the maximum, MRR is calculated, referral and paid are
     // The availability line shows its range and address.
     await page.goto(`${BASE}/capacity`, { waitUntil: 'networkidle' });
     await expect(page.getByText(`E2E range ${stamp}`).first()).toBeVisible();
-    await expect(page.getByTestId('line-range').first()).toContainText('max 4.00');
-    await expect(page.getByTestId('line-address').first()).toContainText('Rua E2E');
+    const lineRow = page.getByRole('row', { name: new RegExp(`E2E range ${stamp}`) });
+    await expect(lineRow.getByTestId('line-range')).toContainText('max 4.00');
+    await expect(lineRow.getByTestId('line-address')).toContainText('Rua E2E');
 
     // Lead: edit, then delete.
     await page.goto(`${BASE}/leads`, { waitUntil: 'networkidle' });

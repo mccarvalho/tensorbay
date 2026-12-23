@@ -40,6 +40,7 @@ test('add an opportunity from a customer and from a lead', async ({ page, playwr
     await page.locator('#opp_short').fill('E2E From Customer');
     await page.locator('#opp_stage').selectOption('INTRO_CALL');
     await expect(page.locator('#opp_prob')).toHaveValue('20');
+    await page.locator('#opp_price').fill('');          // a price range in the availability list proposes a price: here the MRR is typed
     await page.locator('#opp_mrr').fill('12345');
     // Order Form (V4) fields.
     await page.locator('#opp_upfront').fill('30');
@@ -82,6 +83,7 @@ test('add an opportunity from a customer and from a lead', async ({ page, playwr
     await expect(page.locator('#opp_qty')).toHaveValue('96');
     await expect(page.locator('#opp_region')).toHaveValue('Brazil');
     await expect(page.locator('#opp_customer')).toBeDisabled();
+    await page.locator('#opp_price').fill('');          // B300 starts at the availability maximum; here the MRR is typed
     await page.locator('#opp_mrr').fill('50000');
     await page.getByRole('button', { name: 'Create Opportunity' }).click();
     await expect(page).toHaveURL(/\/customers\//, { timeout: 15000 });

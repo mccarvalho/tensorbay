@@ -5,7 +5,7 @@ _Last updated: 2026-12-23_
 ## Current state (2026-12-16)
 
 **Prod** runs API image `f8c7d82`, Alembic head `f4a5b6c7d8e9`.
-**Prod rolled out on 2026-12-23** (API image `7ee608b`, Alembic head `f0a1b2c3d4e5`, web built from `579b1e2`, SUPPLY_CHAIN Cognito group created, REFERRAL v2 template in the prod KB, Aurora cluster snapshot `pre-supplychain-20261223` taken before the migrations). Not loaded in prod: DEP-001 / Positivo order, price ranges on the availability lines. The rollout order below was followed; keep it for reference:
+**Prod rolled out on 2026-12-23**, then again the same day with referral inbound by email/form (API image `3bd091f`, Alembic head `a2b3c4d5e6f7`, web built from `3bd091f`; snapshots `pre-supplychain-20261223` and `pre-referral-inbound-20261223`). First rollout: (API image `7ee608b`, Alembic head `f0a1b2c3d4e5`, web built from `579b1e2`, SUPPLY_CHAIN Cognito group created, REFERRAL v2 template in the prod KB, Aurora cluster snapshot `pre-supplychain-20261223` taken before the migrations). Not loaded in prod: DEP-001 / Positivo order, price ranges on the availability lines. The rollout order below was followed; keep it for reference:
 it waits for the user's "pode subir".
 
 | | Dev | Prod |

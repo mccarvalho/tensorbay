@@ -48,11 +48,10 @@ Passam a vir preenchidos com os dados do CRM:
 - preço exato por GPU-hora, data do MSA e data de efetividade do Order Form;
 - prazos em dias úteis (cutoff de 30 e recebimento de 5, com feriados federais dos EUA) e parcelas de pagamento, ambos marcados como `[draft]` para revisão;
 - facility com data center e endereço completo;
-- dados bancários da TensorBay no Order Form e AM da TensorBay nos contatos do Escrow. Os campos do Escrow ficam em branco.
+- dados bancários da TensorBay no Order Form, incluindo o SWIFT (CHASUS33) e AM da TensorBay nos contatos do Escrow. Os campos do Escrow ficam em branco.
 
 **Pontos de atenção**
 - Revisem os campos marcados como `[draft]` antes de enviar qualquer documento ao cliente.
-- O código SWIFT da conta ainda não está no Order Form.
 - Se algo estiver diferente do esperado, respondam este e-mail com a tela e a oportunidade.
 
 Abraço,

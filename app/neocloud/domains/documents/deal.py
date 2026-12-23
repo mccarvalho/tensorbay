@@ -16,10 +16,11 @@ from neocloud.domains.sales.models import Opportunity, Quote
 
 GPU_HOURS_PER_MONTH = 730  # TensorBay billing basis
 TENSORBAY = {
-    # Where customers wire the upfront payment (Order Form, "Payment instructions"). SWIFT is not set: left blank.
+    # Where customers wire the upfront payment (Order Form, "Payment instructions").
     "bank": "JPMorgan Chase Bank (Checking)",
     "bank_routing": "021000021",
     "bank_account": "2909569025",
+    "bank_swift": "CHASUS33",
     "legal_name": "TensorBay Technology, LLC",
     "jurisdiction": "Delaware, USA",
     "registered_office": "8 The Green, Suite R, Dover, Delaware 19901",

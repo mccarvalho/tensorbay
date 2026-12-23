@@ -236,6 +236,8 @@ def _fill_schedule_a(doc, ctx: dict[str, Any], per_node_spec: str | None, notes:
     def instructions(x: str) -> str:
         if bank.get("bank_account"):
             x = x.replace("Bank: ______ · Account: ______", f"Bank: {bank['bank']}, routing number {bank['bank_routing']} · Account: {bank['bank_account']}", 1)
+        if bank.get("bank_swift"):
+            x = x.replace("SWIFT: ______", f"SWIFT: {bank['bank_swift']}", 1)
         return x.replace("Order Form No. ______", f"Order Form No. {ref}")
 
     put("Payment instructions", instructions)

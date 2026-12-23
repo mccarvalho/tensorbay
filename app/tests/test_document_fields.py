@@ -83,7 +83,7 @@ def test_order_form_gets_dates_installments_bank_and_facility_but_not_the_escrow
     assert "Master Services Agreement dated 06/30/2027" in text
     assert "Order Effective Date: 06/30/2027" in text and "Cutoff (30th Business Day): " in text and "[draft]" in text
     assert "36 installments of US$ 1,779,097.60 [draft] per ☒ month ☐ quarter" in text
-    assert "Bank: JPMorgan Chase Bank (Checking), routing number 021000021 · Account: 2909569025 · SWIFT: ______" in text
+    assert "Bank: JPMorgan Chase Bank (Checking), routing number 021000021 · Account: 2909569025 · SWIFT: CHASUS33" in text
     assert "site: Ascenty SP1, Rua X, 100, Sao Paulo, SP, 01000-000, Brazil" in text
     assert "agent: ______" in text  # the escrow agent stays blank
 

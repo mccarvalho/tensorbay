@@ -45,6 +45,9 @@ interface Lead {
   status: LeadStatus;
   assigned_rep_id: string | null;
   needs_review: boolean;
+  referral_id: string | null;
+  referral_pending: boolean;
+  referral_registered_at: string | null;
   duplicate_of_id: string | null;
   disqualified_reason: string | null;
   notes: string | null;
@@ -88,6 +91,7 @@ export default function Leads() {
   const manager = isManager();
   const [statusFilter, setStatusFilter] = useState<LeadStatus | ''>('');
   const [reviewOnly, setReviewOnly] = useState(false);
+  const [referralToConfirm, setReferralToConfirm] = useState(false);
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -96,16 +100,18 @@ export default function Leads() {
   const repName = useMemo(() => Object.fromEntries((reps.data ?? []).map((r) => [r.id, r.name])), [reps.data]);
 
   const leads = useQuery({
-    queryKey: ['leads', statusFilter, reviewOnly, search],
+    queryKey: ['leads', statusFilter, reviewOnly, referralToConfirm, search],
     queryFn: () => {
       const p = new URLSearchParams({ limit: '200' });
       if (statusFilter) p.set('status', statusFilter);
       if (reviewOnly) p.set('needs_review', 'true');
+      if (referralToConfirm) p.set('referral_pending', 'true');
       if (search.trim()) p.set('q', search.trim());
       return api.get<Lead[]>(`/v1/leads?${p.toString()}`);
     },
   });
 
+  const partners = (reps.data ?? []).filter((r) => r.type === 'FINDER' && r.status === 'ACTIVE');
   const open = (leads.data ?? []).find((l) => l.id === openId) ?? null;
   const refresh = () => qc.invalidateQueries({ queryKey: ['leads'] });
 
@@ -127,6 +133,8 @@ export default function Leads() {
         <div className="flex flex-col">
           <span className="font-medium text-white">{l.name}</span>
           <span className="text-xs text-grape-soft">{l.company ? `${l.company} · ` : ''}{l.email}</span>
+          {l.referral_pending ? <span className="mt-0.5"><Badge tone="warning">referral: confirm partner</Badge></span>
+            : l.referral_id ? <span className="mt-0.5"><Badge tone="cyan">referral · {repName[l.referral_id] ?? 'partner'}</Badge></span> : null}
         </div>
       ),
     },
@@ -194,6 +202,10 @@ export default function Leads() {
           <input type="checkbox" checked={reviewOnly} onChange={(e) => setReviewOnly(e.target.checked)} />
           Needs review only
         </label>
+        <label className="flex items-center gap-2 text-sm text-grape-soft">
+          <input type="checkbox" data-testid="lead-referral-pending" checked={referralToConfirm} onChange={(e) => setReferralToConfirm(e.target.checked)} />
+          Referral to confirm
+        </label>
         {newCount > 0 && <Badge tone="cyan">{newCount} new</Badge>}
         {canWrite && (
           <button type="button" className="btn-primary ml-auto" onClick={() => setCreating(true)}>
@@ -222,6 +234,7 @@ export default function Leads() {
       {creating && (
         <NewLeadModal
           ams={(reps.data ?? []).filter((r) => r.lead_eligible && r.status === 'ACTIVE')}
+          partners={partners}
           manager={manager}
           onClose={() => setCreating(false)}
           onCreated={(l) => { setCreating(false); refresh(); setOpenId(l.id); }}
@@ -232,6 +245,7 @@ export default function Leads() {
         <LeadModal
           lead={open}
           repName={repName}
+          partners={partners}
           ams={(reps.data ?? []).filter((r) => r.lead_eligible && r.status === 'ACTIVE')}
           canWrite={canWrite}
           manager={manager}
@@ -255,12 +269,12 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 const LEAD_SOURCES = ['manual', 'phone', 'event', 'referral', 'linkedin', 'direct_email', 'other'];
 
 function NewLeadModal({
-  ams, manager, onClose, onCreated,
-}: { ams: Rep[]; manager: boolean; onClose: () => void; onCreated: (l: Lead) => void }) {
+  ams, partners, manager, onClose, onCreated,
+}: { ams: Rep[]; partners: Rep[]; manager: boolean; onClose: () => void; onCreated: (l: Lead) => void }) {
   const toast = useToast();
   const [form, setForm] = useState({
     name: '', email: '', company: '', source: 'manual', region: '', country: '',
-    sku_of_interest: '', gpu_count: '', pricing_model_or_term: '', message: '', assigned_rep_id: '',
+    sku_of_interest: '', gpu_count: '', pricing_model_or_term: '', message: '', assigned_rep_id: '', referral_id: '',
   });
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm({ ...form, [k]: e.target.value });
@@ -280,6 +294,7 @@ function NewLeadModal({
         pricing_model_or_term: orNull(form.pricing_model_or_term),
         message: orNull(form.message),
         assigned_rep_id: manager && form.assigned_rep_id ? form.assigned_rep_id : null,
+        referral_id: form.referral_id || null,
       }),
     onSuccess: (l) => { toast.success('Lead created'); onCreated(l); },
     onError: (e) => toast.error(errMessage(e, 'Could not create lead')),
@@ -327,11 +342,18 @@ function NewLeadModal({
             <label className="label" htmlFor="nl_term">Pricing model / term</label>
             <input id="nl_term" className="input" maxLength={255} value={form.pricing_model_or_term} onChange={set('pricing_model_or_term')} />
           </div>
+          <div className="col-span-2">
+            <label className="label" htmlFor="nl_referral">Referred by (referral partner)</label>
+            <select id="nl_referral" className="input" data-testid="lead-new-referral" value={form.referral_id} onChange={set('referral_id')}>
+              <option value="">Not a referral</option>
+              {partners.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+          </div>
           {manager && (
             <div className="col-span-2">
               <label className="label" htmlFor="nl_am">Account Manager</label>
               <select id="nl_am" className="input" value={form.assigned_rep_id} onChange={set('assigned_rep_id')}>
-                <option value="">Auto-assign by region</option>
+                <option value="">{form.referral_id ? 'Next account manager in turn' : 'Auto-assign by region'}</option>
                 {ams.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </div>
@@ -395,9 +417,9 @@ function EditLeadModal({ lead, onClose, onSaved }: { lead: Lead; onClose: () => 
 }
 
 function LeadModal({
-  lead, repName, ams, canWrite, manager, onClose, onChanged,
+  lead, repName, ams, partners, canWrite, manager, onClose, onChanged,
 }: {
-  lead: Lead; repName: Record<string, string>; ams: Rep[]; canWrite: boolean; manager: boolean;
+  lead: Lead; repName: Record<string, string>; ams: Rep[]; partners: Rep[]; canWrite: boolean; manager: boolean;
   onClose: () => void; onChanged: () => void;
 }) {
   const toast = useToast();
@@ -405,6 +427,7 @@ function LeadModal({
   const [notes, setNotes] = useState(lead.notes ?? '');
   const [converting, setConverting] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [rememberSender, setRememberSender] = useState(true);
   // Customer the "new opportunity" form is open for (set once the lead is a customer).
   const [oppForCustomer, setOppForCustomer] = useState<string | null>(null);
   // True when the customer was just created from this lead: go to it once the form closes.
@@ -418,6 +441,7 @@ function LeadModal({
     ...(lead.gpu_count ? { quantity: lead.gpu_count } : {}),
     ...(where !== '—' ? { region: where } : {}),
     next_action: 'Follow up with the lead',
+    ...(lead.referral_id ? { referral_id: lead.referral_id } : {}),
   };
 
   const patch = useMutation({
@@ -464,7 +488,27 @@ function LeadModal({
             <Field label="Site language">{lead.site_language}</Field>
             <Field label="Received">{when(lead.created_at)}</Field>
             <Field label="Account Manager">{lead.assigned_rep_id ? repName[lead.assigned_rep_id] : 'Unassigned'}</Field>
+            {(lead.referral_id || lead.referral_pending) && (
+              <Field label="Referred by">
+                {lead.referral_id ? repName[lead.referral_id] ?? 'Partner' : 'Partner to confirm'}
+                {lead.referral_registered_at ? ` · registered ${when(lead.referral_registered_at)}` : ''}
+              </Field>
+            )}
           </div>
+          {manager && !closed && (lead.referral_pending || lead.referral_id) && (
+            <div className="rounded-xl border border-white/5 bg-white/5 p-3">
+              <label className="label" htmlFor="lead_referral">{lead.referral_pending ? 'Confirm the referral partner' : 'Referral partner'}</label>
+              <select id="lead_referral" className="input" data-testid="lead-referral-select" value={lead.referral_id ?? ''}
+                onChange={(e) => patch.mutate({ referral_id: e.target.value || null, remember_sender: rememberSender })}>
+                <option value="">{lead.referral_pending ? 'Select the partner…' : 'No partner'}</option>
+                {partners.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+              <label className="mt-2 flex items-center gap-2 text-xs text-grape-soft">
+                <input type="checkbox" checked={rememberSender} onChange={(e) => setRememberSender(e.target.checked)} />
+                Remember the sender of this email for this partner
+              </label>
+            </div>
+          )}
 
           <div className="flex flex-col gap-1">
             <span className="label">Message</span>

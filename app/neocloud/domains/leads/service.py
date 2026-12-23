@@ -71,7 +71,7 @@ def resolve_ingest_token(settings: Settings) -> str | None:
 # Routing
 # --------------------------------------------------------------------------- #
 async def pick_assignee(
-    session: AsyncSession, region: str | None, country: str | None
+    session: AsyncSession, region: str | None, country: str | None, ignore_region: bool = False
 ) -> SalesRep | None:
     """Pick the Account Manager for a lead.
 
@@ -95,7 +95,8 @@ async def pick_assignee(
     if not ams:
         return None
 
-    pool = [r for r in ams if region_matches(r.regions, region, country)]
+    # ``ignore_region``: referral leads go to the whole team in turn, whatever the region.
+    pool = list(ams) if ignore_region else [r for r in ams if region_matches(r.regions, region, country)]
     if not pool:
         pool = [r for r in ams if not (r.regions or "").strip()]
     if not pool:

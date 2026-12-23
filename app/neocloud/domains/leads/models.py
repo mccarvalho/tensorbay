@@ -9,7 +9,7 @@ a Customer (+ optional Opportunity) or disqualified.
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import false, JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from neocloud.db.base import AuditMixin, Base, UUIDMixin
@@ -75,6 +75,12 @@ class Lead(Base, UUIDMixin, AuditMixin):
     # Conversion links
     converted_customer_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     converted_opportunity_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+    # Referral: the partner (a FINDER SalesRep) that sent this lead, when the email/form was received and
+    # whether the partner is still to be confirmed by a manager.
+    referral_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    referral_registered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    referral_pending: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
 
     # Everything the website sent, verbatim (incl. unknown extra fields).
     raw_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)

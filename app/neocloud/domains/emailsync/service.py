@@ -50,10 +50,18 @@ def external_addresses(email: ParsedEmail, internal: set[str], mailbox: str) -> 
 
 
 async def process_email(
-    session: AsyncSession, email: ParsedEmail, mailbox: Mailbox, internal: set[str]
+    session: AsyncSession, email: ParsedEmail, mailbox: Mailbox, internal: set[str], settings: Settings | None = None
 ) -> ProcessResult:
     """Log ``email`` against every customer that has a matching contact."""
     result = ProcessResult()
+    if mailbox.referral_inbox and settings is not None:
+        # The referral mailbox: partners' indications become leads; anything else is handled as usual below.
+        from neocloud.domains.leads import referrals
+
+        handled = await referrals.process_referral_email(session, settings, email, mailbox, internal)
+        if handled is not None:
+            result.logged += handled
+            return result
     externals = external_addresses(email, internal, mailbox.address)
     contacts: list[Contact] = []
     if externals:
@@ -170,7 +178,7 @@ async def sync_mailbox(
                 continue
             try:
                 async with session.begin_nested():
-                    r = await process_email(session, parsed, mailbox, internal)
+                    r = await process_email(session, parsed, mailbox, internal, settings)
             except Exception as exc:  # noqa: BLE001 - one bad message must not stop the run
                 logger.warning("email_process_failed", mailbox=mailbox.address, error=str(exc))
                 total.skipped += 1

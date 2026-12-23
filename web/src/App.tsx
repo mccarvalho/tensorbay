@@ -28,6 +28,7 @@ import Referrals from './pages/Referrals';
 import Pricing from './pages/Pricing';
 import { config } from './config';
 import CustomerIntake from './pages/CustomerIntake';
+import ReferralForm from './pages/ReferralForm';
 
 // Dashboard pulls in recharts — code-split it so other routes stay lean.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -42,6 +43,9 @@ export default function App(): ReactElement {
       <Route path="/callback" element={<Callback />} />
       {/* Public: the customer fills in their Order Form data with a private link. */}
       <Route path="/intake/:token" element={<CustomerIntake />} />
+      {/* Public: a referral partner indicates a customer (the link carries the partner code). */}
+      <Route path="/refer" element={<ReferralForm />} />
+      <Route path="/refer/:code" element={<ReferralForm />} />
 
       <Route
         element={

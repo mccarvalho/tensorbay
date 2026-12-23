@@ -69,6 +69,7 @@ async def add_mailbox(payload: MailboxCreate, session: Session, user: Admin):
     mb = Mailbox(
         address=address,
         capture_unmatched=payload.capture_unmatched,
+        referral_inbox=payload.referral_inbox,
         created_by=user.subject,
         updated_by=user.subject,
     )

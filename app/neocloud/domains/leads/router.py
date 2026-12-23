@@ -45,7 +45,7 @@ from neocloud.domains.customers.models import (
     Customer,
     CustomerStatus,
 )
-from neocloud.domains.economics.models import SalesRep
+from neocloud.domains.economics.models import RepType, SalesRep
 from neocloud.domains.emailsync.models import UnmatchedEmail, UnmatchedStatus
 from neocloud.domains.leads import service as lead_service
 from neocloud.domains.leads import emails as lead_emails
@@ -319,7 +319,8 @@ async def create_lead(
             if assignee is None or not assignee.lead_eligible:
                 raise HTTPException(status_code=404, detail="Account Manager not found")
         else:
-            assignee = await lead_service.pick_assignee(session, region, country)
+            assignee = await lead_service.pick_assignee(
+                session, region, country, ignore_region=bool(payload.referral_id))
     else:
         mine = await _rep_ids_for_user(session, user)
         if not mine:
@@ -338,9 +339,16 @@ async def create_lead(
         )
     ).scalars().first()
 
+    partner: SalesRep | None = None
+    if payload.referral_id:
+        partner = await session.get(SalesRep, payload.referral_id)
+        if partner is None or partner.type != RepType.FINDER:
+            raise HTTPException(status_code=404, detail="Referral partner not found")
     lead = Lead(
         submission_id=f"manual-{uuid.uuid4()}",
-        source=clean(payload.source) or "manual",
+        source=clean(payload.source) or ("referral_manual" if partner else "manual"),
+        referral_id=partner.id if partner else None,
+        referral_registered_at=datetime.now(timezone.utc) if partner else None,
         name=payload.name.strip(),
         email=email,
         company=clean(payload.company),
@@ -407,6 +415,8 @@ async def list_leads(
     status_filter: LeadStatus | None = Query(default=None, alias="status"),
     assigned_rep_id: str | None = None,
     needs_review: bool | None = None,
+    referral_pending: bool | None = None,
+    referral_id: str | None = None,
     q: str | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -418,6 +428,10 @@ async def list_leads(
         stmt = stmt.where(Lead.assigned_rep_id == assigned_rep_id)
     if needs_review is not None:
         stmt = stmt.where(Lead.needs_review.is_(needs_review))
+    if referral_pending is not None:
+        stmt = stmt.where(Lead.referral_pending.is_(referral_pending))
+    if referral_id:
+        stmt = stmt.where(Lead.referral_id == referral_id)
     if q:
         like = f"%{q}%"
         stmt = stmt.where(
@@ -453,6 +467,21 @@ async def update_lead(lead_id: str, payload: LeadUpdate, session: Session, user:
             raise HTTPException(status_code=403, detail="Only managers can reassign leads")
         if await session.get(SalesRep, changes["assigned_rep_id"]) is None:
             raise HTTPException(status_code=404, detail="Assigned rep not found")
+    remember = bool(changes.pop("remember_sender", False))
+    if "referral_id" in changes:
+        if not _is_privileged(user):
+            raise HTTPException(status_code=403, detail="Only managers can set the referral partner")
+        partner = await session.get(SalesRep, changes["referral_id"]) if changes["referral_id"] else None
+        if changes["referral_id"] and (partner is None or partner.type != RepType.FINDER):
+            raise HTTPException(status_code=404, detail="Referral partner not found")
+        changes["referral_pending"] = False
+        if partner is not None and lead.referral_registered_at is None:
+            lead.referral_registered_at = datetime.now(timezone.utc)
+        sender = ((lead.raw_payload or {}).get("referral_sender") or "").strip().lower()
+        if remember and partner is not None and sender:
+            known = {t for t in (partner.referral_aliases or "").replace(",", " ").split() if t}
+            if sender not in known:
+                partner.referral_aliases = " ".join(sorted(known | {sender}))
     for required in ("name", "email"):
         if required in changes and not changes[required]:
             raise HTTPException(status_code=422, detail=f"{required} cannot be empty")
@@ -631,6 +660,7 @@ async def convert_lead(
             account_owner=rep.name if rep else None,
             account_owner_email=rep.email if rep else None,
             account_owner_sub=rep.cognito_sub if rep else None,
+            referral_id=lead.referral_id,
             created_by=user.subject,
             updated_by=user.subject,
         )

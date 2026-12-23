@@ -30,6 +30,8 @@ class Mailbox(Base, UUIDMixin, AuditMixin):
     # emails that match no contact are kept for triage. Seller mailboxes keep only
     # emails that match a customer contact and drop the rest.
     capture_unmatched: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # The mailbox where referral partners send their indications (turns emails into leads).
+    referral_inbox: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     history_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)

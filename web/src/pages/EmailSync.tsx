@@ -13,7 +13,7 @@ import {
 import { fmtDateTime } from '../dates';
 
 interface Mailbox {
-  id: string; address: string; enabled: boolean; capture_unmatched: boolean;
+  id: string; address: string; enabled: boolean; capture_unmatched: boolean; referral_inbox: boolean;
   connected: boolean; connected_at: string | null; connected_by: string | null; needs_reconnect: boolean;
   last_sync_at: string | null; last_error: string | null; last_logged: number; total_logged: number;
 }
@@ -288,6 +288,10 @@ function Mailboxes({ status }: { status: SyncStatus }) {
   const columns: Array<Column<Mailbox>> = [
     { key: 'addr', header: 'Mailbox', render: (m) => <span className="font-medium text-white">{m.address}</span> },
     { key: 'kind', header: 'Mode', render: (m) => m.capture_unmatched ? <Badge tone="cyan">shared inbox</Badge> : <Badge tone="grape">customer emails only</Badge> },
+    { key: 'ref', header: 'Referral inbox', render: (m) => (
+      <input type="checkbox" checked={m.referral_inbox} data-testid={`referral-inbox-${m.id}`} title="Emails from referral partners become leads and are acknowledged in English"
+        onChange={(e) => patch.mutate({ id: m.id, body: { referral_inbox: e.target.checked } })} aria-label={`Referral inbox ${m.address}`} />
+    ) },
     { key: 'conn', header: 'Google access', render: (m) => (
       <div className="flex flex-col gap-0.5">
         {m.needs_reconnect ? <Badge tone="flamingo">reconnect needed</Badge>

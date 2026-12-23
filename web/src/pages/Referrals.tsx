@@ -11,10 +11,11 @@ interface Referral {
   id: string; name: string; status: string; email: string | null; notes: string | null;
   legal_name: string | null; company_form: string | null; jurisdiction: string | null; registration_number: string | null;
   registered_address: string | null; signatory_name: string | null; signatory_title: string | null; signatory_email: string | null;
+  referral_code: string | null; referral_aliases: string | null;
 }
 
 const EMPTY = { name: '', email: '', legal_name: '', company_form: '', jurisdiction: '', registration_number: '', registered_address: '',
-  signatory_name: '', signatory_title: '', signatory_email: '', notes: '' };
+  signatory_name: '', signatory_title: '', signatory_email: '', referral_aliases: '', notes: '' };
 
 export default function Referrals() {
   const qc = useQueryClient();
@@ -36,6 +37,10 @@ export default function Referrals() {
       {r.legal_name && r.legal_name !== r.name && <span className="text-xs text-grape-soft">{r.legal_name}</span>}</div> },
     { key: 'contact', header: 'Contact', render: (r) => <span className="text-xs text-grape-soft">{r.email ?? '—'}</span> },
     { key: 'signatory', header: 'Signatory', render: (r) => r.signatory_name ? <span className="text-xs">{r.signatory_name}{r.signatory_title ? `, ${r.signatory_title}` : ''}</span> : <span className="text-xs text-grape-soft">to complete</span> },
+    { key: 'form', header: 'Form link', render: (r) => r.referral_code ? (
+      <button type="button" className="btn-ghost px-2.5 py-1 text-xs" data-testid={`copy-link-${r.id}`} title={`${r.referral_code}: partners use this link to send indications`}
+        onClick={() => { void navigator.clipboard.writeText(`${window.location.origin}/refer/${r.referral_code}`); toast.success('Form link copied'); }}>Copy link</button>
+    ) : <span className="text-xs text-grape-soft">—</span> },
     { key: 'status', header: '', render: (r) => <Badge tone={r.status === 'ACTIVE' ? 'success' : 'neutral'}>{r.status}</Badge> },
     { key: 'a', header: '', className: 'text-right', render: (r) => (
       <span className="flex justify-end gap-2">
@@ -88,6 +93,9 @@ function ReferralModal({ referral, onClose, onSaved }: { referral: Referral | nu
           {field('registered_address', 'Registered address', true)}
           {field('signatory_name', 'Signatory name')}{field('signatory_title', 'Signatory title')}
           {field('signatory_email', 'Signatory email', true)}
+          <div className="sm:col-span-2"><span className="eyebrow">INDICATIONS BY EMAIL OR FORM</span></div>
+          {referral?.referral_code && <div className="sm:col-span-2 text-xs text-grape-soft">Partner code: <code className="select-all text-cyan">{referral.referral_code}</code>. It identifies this partner when it is in the subject of an email, and in the private form link.</div>}
+          {field('referral_aliases', 'Other sender addresses or domains', true, 'ana@gmail.com @partner-group.com')}
           <div className="sm:col-span-2"><label className="label" htmlFor="rf_notes">Notes</label><textarea id="rf_notes" className="input" rows={2} value={f.notes} onChange={set('notes')} /></div>
         </div>
         <div className="flex justify-end gap-3">

@@ -8,11 +8,13 @@ from neocloud.domains.customers.models import ContactType
 class MailboxCreate(BaseModel):
     address: EmailStr
     capture_unmatched: bool = False
+    referral_inbox: bool = False
 
 
 class MailboxUpdate(BaseModel):
     enabled: bool | None = None
     capture_unmatched: bool | None = None
+    referral_inbox: bool | None = None
 
 
 class MailboxRead(BaseModel):
@@ -22,6 +24,7 @@ class MailboxRead(BaseModel):
     address: str
     enabled: bool
     capture_unmatched: bool
+    referral_inbox: bool = False
     connected: bool
     connected_at: datetime | None
     connected_by: str | None

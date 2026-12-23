@@ -84,6 +84,8 @@ class ReferralFields(BaseModel):
     signatory_name: str | None = Field(default=None, max_length=255)
     signatory_title: str | None = Field(default=None, max_length=255)
     signatory_email: str | None = Field(default=None, max_length=320)
+    # Other addresses or domains (e.g. "@partner.com") whose emails are recognised as this partner's.
+    referral_aliases: str | None = Field(default=None, max_length=2000)
 
 
 class ReferralCreate(ReferralFields):
@@ -101,10 +103,11 @@ class ReferralRead(ReferralFields):
     name: str
     status: str
     type: str = "FINDER"
+    referral_code: str | None = None
 
 
 _REFERRAL_TEXT = ("email", "notes", "legal_name", "company_form", "jurisdiction", "registration_number", "registered_address",
-                  "signatory_name", "signatory_title", "signatory_email")
+                  "signatory_name", "signatory_title", "signatory_email", "referral_aliases")
 
 
 async def _referral(session: AsyncSession, rep_id: str) -> SalesRep:
@@ -119,8 +122,13 @@ async def list_referrals(
     session: AsyncSession = Depends(get_session),
     _: CurrentUser = Depends(require_permission(Permission.CUSTOMER_READ)),
 ) -> list[SalesRep]:
+    from neocloud.domains.leads import referrals as referral_inbound
+
     rows = await session.execute(select(SalesRep).where(SalesRep.type == RepType.FINDER).order_by(SalesRep.name))
-    return list(rows.scalars().all())
+    reps = list(rows.scalars().all())
+    for rep in reps:
+        await referral_inbound.ensure_code(session, rep)  # the private form link / email code
+    return reps
 
 
 @router.patch("/referrals/{rep_id}", response_model=ReferralRead)
@@ -223,6 +231,9 @@ async def create_referral(
     rep = SalesRep(name=name, type=RepType.FINDER, status=RepStatus.ACTIVE, created_by=user.subject, updated_by=user.subject, **data)
     session.add(rep)
     await session.flush()
+    from neocloud.domains.leads import referrals as referral_inbound
+
+    await referral_inbound.ensure_code(session, rep)
     await record_audit(session, action="create", entity_type="SalesRep", entity_id=rep.id, actor=user.subject,
                        new_value={"type": "FINDER", "name": name})
     await session.refresh(rep)

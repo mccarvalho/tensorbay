@@ -72,6 +72,8 @@ class LeadCreate(BaseModel):
     source: str | None = Field(default=None, max_length=64)
     # Managers may pick the AM; AMs always get their own leads. Blank = auto-route.
     assigned_rep_id: str | None = None
+    # The referral partner that sent this lead (an entry typed in for an indication received another way).
+    referral_id: str | None = None
 
 
 class LeadIngestResult(BaseModel):
@@ -102,6 +104,9 @@ class LeadRead(BaseModel):
     status: LeadStatus
     assigned_rep_id: str | None
     needs_review: bool
+    referral_id: str | None = None
+    referral_registered_at: datetime | None = None
+    referral_pending: bool = False
     duplicate_of_id: str | None
     disqualified_reason: str | None
     notes: str | None
@@ -118,6 +123,10 @@ class LeadUpdate(BaseModel):
     assigned_rep_id: str | None = None
     notes: str | None = None
     needs_review: bool | None = None
+    # Managers: confirm the referral partner. ``remember_sender`` adds the sender of the referral email to the
+    # partner, so the next emails from that address are recognised.
+    referral_id: str | None = None
+    remember_sender: bool = False
     # Contact and request details (corrections after a call or an email).
     name: str | None = Field(default=None, min_length=1, max_length=255)
     email: EmailStr | None = None

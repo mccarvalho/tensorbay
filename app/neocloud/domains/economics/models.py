@@ -82,6 +82,10 @@ class SalesRep(Base, UUIDMixin, AuditMixin):
     signatory_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     signatory_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     signatory_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    # Referral partners who send leads by email or form: the code in their private form link
+    # (and in the subject of their emails), and extra sender addresses / domains we recognise.
+    referral_code: Mapped[str | None] = mapped_column(String(32), nullable=True, unique=True, index=True)
+    referral_aliases: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class CommissionPlan(Base, UUIDMixin, AuditMixin):

@@ -1,11 +1,11 @@
 # NeoCloud — Status
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-23_
 
 ## Current state (2026-12-16)
 
 **Prod** runs API image `f8c7d82`, Alembic head `f4a5b6c7d8e9`.
-**Dev is ahead** with the Supply Chain work (last commit `0b2181f`, Alembic head `c7d8e9f0a1b2`). Nothing of it is in prod yet:
+**Dev is ahead** with the Supply Chain work, the email-to-lead flow and the commercial adjustments of the sales meeting (Alembic head `e9f0a1b2c3d4`). Nothing of it is in prod yet:
 it waits for the user's "pode subir".
 
 | | Dev | Prod |
@@ -88,10 +88,22 @@ Tracks the GPUs TensorBay buys, from the energy / data center contract to the fi
 - Migrations: `a5b6c7d8e9f0` (deployments), `b6c7d8e9f0a1` (deal availability line + held units), `c7d8e9f0a1b2` (lot shipment).
 
 **To take it to prod** (after approval), in this order: (1) `terraform apply -target=module.identity.aws_cognito_user_group.rbac`
-with `backend-prod.hcl` / `envs/prod.tfvars`; (2) copy the dev image to prod ECR and run the 3 migrations; (3) force a new
+with `backend-prod.hcl` / `envs/prod.tfvars`; (2) copy the dev image to prod ECR and run the 5 migrations (`a5b6…` to `e9f0…`); (3) force a new
 deployment; (4) build and sync the prod web; (5) load DEP-001 and the Positivo order (`POST /v1/deployments`,
 `POST /v1/capacity/orders` with `deployment_id`) and set the Positivo supplier tier to ASSEMBLER; (6) remove the
 "Prod E2E Oracle" test supplier only with the user's OK.
+
+### Also in dev only: email to lead and the sales-meeting adjustments
+
+- **Email to Lead** (`d8e9f0a1b2c3`): the Email tab has "Assign to lead" (existing lead or a new one from the email, no customer created).
+  Emails of an open lead follow it automatically (`lead_emails`) and move to the customer's timeline on conversion.
+- **Leads**: edit every field, delete (not when converted; emails that came from the Email tab return to its queue).
+- **Opportunity** (`e9f0a1b2c3d4`): AE, AM and Referral (a FINDER rep, registered from the form via `POST /v1/sales/referrals`; `GET /v1/sales/people`);
+  commission-from-opportunity defaults to them. **Price per GPU-hour** with MRR = GPUs x price x 730 h calculated on the server.
+  **Payment** (Unpaid / Partial / Paid + amount + date) is a separate field, not a stage.
+- **Availability list**: min and max price per GPU-hour (`/v1/capacity/availability/price-range`: a new deal starts at the maximum;
+  below the minimum it is PENDING until an admin approves, `POST .../approve-price`, and cannot pass the proposal or get commitment documents),
+  Inventory data center link and address (the data center now has street, city, state, postal code, country). Lines managed by a deployment allow editing prices and address only.
 
 ### Deploying (what was done for each release)
 1. Push `main` → CD builds the dev API image (tag = full commit SHA) and deploys dev web.

@@ -56,7 +56,7 @@ export default function Referrals() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <SectionHeader eyebrow="COMMERCIAL · REFERRALS" title="Referral partners"
-          description="Partners who bring deals. The agreement is the standard TensorBay form: a flat 3% of the Net Collected Revenue of the first two Closed Contracts referred." />
+          description="Partners who bring deals. The agreement is the standard TensorBay form: a flat 3% of the Net Collected Revenue of the first Closed Contract referred." />
         {canWrite && <button type="button" className="btn-primary" data-testid="new-referral-btn" onClick={() => setEditing('new')}>+ New referral</button>}
       </div>
       {q.isLoading ? <Spinner /> : q.isError ? <ErrorState error={q.error} /> : (

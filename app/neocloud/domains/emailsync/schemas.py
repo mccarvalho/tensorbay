@@ -54,6 +54,7 @@ class UnmatchedRead(BaseModel):
     sent_at: datetime
     status: str
     resolved_customer_id: str | None
+    resolved_lead_id: str | None = None
 
 
 class UnmatchedAssign(BaseModel):

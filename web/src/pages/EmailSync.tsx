@@ -25,6 +25,7 @@ interface Unmatched {
   subject: string; body_text: string | null; sent_at: string; status: string;
 }
 interface CustomerLite { id: string; legal_name: string }
+interface LeadLite { id: string; name: string; company: string | null; email: string; status: string }
 
 const when = (iso: string) => fmtDateTime(iso);
 
@@ -62,7 +63,9 @@ function UnmatchedQueue() {
   const qc = useQueryClient();
   const toast = useToast();
   const canWrite = hasPermission('customer.write');
+  const canLead = hasPermission('lead.write');
   const [assigning, setAssigning] = useState<Unmatched | null>(null);
+  const [leadFor, setLeadFor] = useState<Unmatched | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const list = useQuery({ queryKey: ['email-unmatched'], queryFn: () => api.get<Unmatched[]>('/v1/email-sync/unmatched') });
   const refresh = () => { qc.invalidateQueries({ queryKey: ['email-unmatched'] }); qc.invalidateQueries({ queryKey: ['email-status'] }); };
@@ -97,9 +100,10 @@ function UnmatchedQueue() {
     },
     {
       key: 'actions', header: '', className: 'text-right',
-      render: (m) => canWrite ? (
+      render: (m) => canWrite || canLead ? (
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn-primary px-2.5 py-1 text-xs" onClick={() => setAssigning(m)}>Assign</button>
+          {canLead && <button type="button" className="btn-primary px-2.5 py-1 text-xs" data-testid="assign-lead" onClick={() => setLeadFor(m)}>Assign to lead</button>}
+          {canWrite && <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={() => setAssigning(m)}>Assign to customer</button>}
           <button type="button" className="btn-ghost px-2.5 py-1 text-xs" disabled={dismiss.isPending}
             onClick={() => { if (confirm('Dismiss this email? Its content will be deleted.')) dismiss.mutate(m.id); }}>Dismiss</button>
         </div>
@@ -109,13 +113,70 @@ function UnmatchedQueue() {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-lg">Needs a customer</h2>
+      <h2 className="text-lg">Needs a lead or customer</h2>
       {list.isLoading ? <Spinner /> : list.isError ? <ErrorState error={list.error} /> : (
         <DataTable columns={columns} rows={list.data ?? []} rowKey={(m) => m.id}
           empty={<EmptyState title="Nothing waiting" hint="Emails to crm@ that match no customer contact show up here." />} />
       )}
+      {leadFor && <LeadAssignModal item={leadFor} onClose={() => setLeadFor(null)} onDone={() => { setLeadFor(null); refresh(); }} />}
       {assigning && <AssignModal item={assigning} onClose={() => setAssigning(null)} onDone={() => { setAssigning(null); refresh(); }} />}
     </section>
+  );
+}
+
+// A contact that has not become a customer yet: the email goes to a lead (existing or new) and stays there until it converts.
+function LeadAssignModal({ item, onClose, onDone }: { item: Unmatched; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const externals = item.external_addrs.split(',').filter(Boolean);
+  const leads = useQuery({ queryKey: ['leads-lite'], queryFn: () => api.get<LeadLite[]>('/v1/leads?limit=500') });
+  const open = (leads.data ?? []).filter((l) => l.status !== 'CONVERTED' && l.status !== 'DISQUALIFIED');
+  const match = open.find((l) => externals.includes(l.email.toLowerCase()));
+  const [mode, setMode] = useState<'existing' | 'new'>('new');
+  const [leadId, setLeadId] = useState('');
+  const [email, setEmail] = useState(externals[0] ?? '');
+  const [name, setName] = useState('');
+  const [company, setCompany] = useState('');
+  // An open lead with the same address is the natural target.
+  const chosen = leadId || match?.id || '';
+  const effMode = match && mode === 'new' && !leadId ? 'existing' : mode;
+  const save = useMutation({
+    mutationFn: () => effMode === 'existing'
+      ? api.post(`/v1/leads/${chosen}/emails/${item.id}`, {})
+      : api.post(`/v1/leads/from-email/${item.id}`, { email: email || null, name: name.trim() || null, company: company.trim() || null }),
+    onSuccess: () => { toast.success('Email saved on the lead. No customer was created.'); onDone(); },
+    onError: (e) => toast.error(errMessage(e, 'Could not assign to the lead')),
+  });
+  return (
+    <Modal open onClose={onClose} title="Assign email to a lead">
+      <form className="flex flex-col gap-4" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }}>
+        <p className="text-sm text-grape-soft">“{item.subject}”. It stays on the lead until you convert it to a customer, then moves to the customer timeline.</p>
+        {match && <p className="text-xs text-cyan">There is already an open lead for {match.email}: {match.name}.</p>}
+        <div className="flex gap-4 text-sm text-white">
+          <label className="flex items-center gap-2"><input type="radio" checked={effMode === 'existing'} onChange={() => setMode('existing')} /> Existing lead</label>
+          <label className="flex items-center gap-2"><input type="radio" checked={effMode === 'new'} onChange={() => { setMode('new'); setLeadId(''); }} /> New lead from this email</label>
+        </div>
+        {effMode === 'existing' ? (
+          <div>
+            <label className="label" htmlFor="al_lead">Lead</label>
+            <select id="al_lead" className="input" required value={chosen} onChange={(e) => setLeadId(e.target.value)}>
+              <option value="">— choose —</option>
+              {open.map((l) => <option key={l.id} value={l.id}>{l.name}{l.company ? ` · ${l.company}` : ''} ({l.email})</option>)}
+            </select>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div><label className="label" htmlFor="al_email">Email</label>
+              <select id="al_email" className="input" value={email} onChange={(e) => setEmail(e.target.value)}>{externals.map((a) => <option key={a} value={a}>{a}</option>)}</select></div>
+            <div><label className="label" htmlFor="al_name">Name</label><input id="al_name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="optional" /></div>
+            <div><label className="label" htmlFor="al_co">Company</label><input id="al_co" className="input" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="optional" /></div>
+          </div>
+        )}
+        <div className="mt-2 flex justify-end gap-3">
+          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn-primary" data-testid="assign-lead-save" disabled={save.isPending || (effMode === 'existing' && !chosen)}>{save.isPending ? 'Saving…' : 'Save to lead'}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

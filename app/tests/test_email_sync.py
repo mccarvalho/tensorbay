@@ -297,3 +297,45 @@ async def test_non_admins_cannot_manage_mailboxes(client) -> None:
         assert (await client.get(f"{V1}/email-sync/unmatched")).status_code == 200  # sales can triage
     finally:
         app.dependency_overrides.pop(get_current_user, None)
+
+
+async def test_email_can_start_a_lead_instead_of_a_customer_and_follows_it_until_conversion(client, session) -> None:
+    from neocloud.domains.customers.models import Customer
+    crm = await _mailbox(session)
+    sent = gmail_msg("l1", "lizi@tensorbay.io", "prospect@acme.io", "Re: pricing", "Here is the proposal")
+    await sync_mailbox(session, FakeReader({"l1": sent}), crm, get_settings())
+    await session.commit()
+    item = (await client.get(f"{V1}/email-sync/unmatched")).json()[0]
+    customers_before = len((await session.execute(select(Customer))).scalars().all())
+    r = await client.post(f"{V1}/leads/from-email/{item['id']}", json={"name": "Pat Prospect", "company": "Acme"})
+    assert r.status_code == 201, r.text
+    lead = r.json()
+    assert lead["source"] == "email" and lead["email"] == "prospect@acme.io" and lead["status"] == "CONTACTED"  # we had already replied
+    assert len((await session.execute(select(Customer))).scalars().all()) == customers_before  # no customer yet
+    assert (await client.get(f"{V1}/email-sync/unmatched")).json() == []
+    mails = (await client.get(f"{V1}/leads/{lead['id']}/emails")).json()
+    assert [m["subject"] for m in mails] == ["Re: pricing"]
+    # A second lead for the same address is refused; the email goes to the existing one.
+    again = gmail_msg("l2", "prospect@acme.io", "crm@tensorbay.io", "Thanks", "Looks good")
+    res = await sync_mailbox(session, FakeReader({"l2": again}, history=["l2"], cursor="105"), crm, get_settings())
+    await session.commit()
+    assert res.logged == 1 and res.unmatched == 0  # follows the lead automatically
+    assert len((await client.get(f"{V1}/leads/{lead['id']}/emails")).json()) == 2
+    # Converting moves the emails to the customer's timeline.
+    conv = await client.post(f"{V1}/leads/{lead['id']}/convert", json={"create_opportunity": False})
+    assert conv.status_code == 200, conv.text
+    cid = conv.json()["customer_id"]
+    subjects = {a["subject"] for a in (await client.get(f"{V1}/customers/{cid}/activities")).json()}
+    assert {"Re: pricing", "Thanks"} <= subjects
+    assert (await client.get(f"{V1}/leads/{lead['id']}/emails")).json() == []
+
+
+async def test_attach_waiting_email_to_an_existing_lead(client, session) -> None:
+    crm = await _mailbox(session)
+    lead = (await client.post(f"{V1}/leads", json={"name": "Old Lead", "email": "old@lead.io"})).json()
+    # The lead was created after the email arrived, so the email waits in the queue.
+    await sync_mailbox(session, FakeReader({"a1": gmail_msg("a1", "old@lead.io", "crm@tensorbay.io", "Hi", "Hello")}), crm, get_settings())
+    await session.commit()
+    mine = [m for m in (await client.get(f"{V1}/email-sync/unmatched")).json()]
+    assert mine == []  # it matched the open lead on arrival
+    assert len((await client.get(f"{V1}/leads/{lead['id']}/emails")).json()) == 1

@@ -26,6 +26,7 @@ from fastapi import (
     Response,
     status,
 )
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,8 +46,10 @@ from neocloud.domains.customers.models import (
     CustomerStatus,
 )
 from neocloud.domains.economics.models import SalesRep
+from neocloud.domains.emailsync.models import UnmatchedEmail, UnmatchedStatus
 from neocloud.domains.leads import service as lead_service
-from neocloud.domains.leads.models import OPEN_STATUSES, Lead, LeadStatus
+from neocloud.domains.leads import emails as lead_emails
+from neocloud.domains.leads.models import OPEN_STATUSES, Lead, LeadEmail, LeadStatus
 from neocloud.domains.leads.parsing import (
     clean,
     extract_region_from_message,
@@ -580,6 +583,19 @@ async def convert_lead(
         )
     )
 
+    # Emails kept with the lead now belong to the customer's timeline.
+    moved = (await session.execute(select(LeadEmail).where(LeadEmail.lead_id == lead.id)
+                                   .order_by(LeadEmail.sent_at))).scalars().all()
+    for em in moved:
+        dup = (await session.execute(select(Activity.id).where(
+            Activity.customer_id == customer.id, Activity.external_id == em.message_id))).first()
+        if dup is None:
+            session.add(Activity(
+                customer_id=customer.id, contact_id=contact.id, type=ActivityType.EMAIL, subject=em.subject,
+                notes=em.body_text, occurred_at=em.sent_at, source="gmail", direction=em.direction,
+                external_id=em.message_id, created_by=user.subject, updated_by=user.subject))
+        await session.delete(em)
+
     opportunity_id: str | None = None
     if payload.create_opportunity:
         opp = Opportunity(
@@ -626,3 +642,96 @@ async def convert_lead(
         opportunity_id=opportunity_id,
         customer_created=customer_created,
     )
+
+
+# --------------------------------------------------------------------------- #
+# Emails with a lead
+# --------------------------------------------------------------------------- #
+class LeadEmailRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    direction: str
+    from_addr: str
+    subject: str
+    body_text: str | None
+    sent_at: datetime
+
+
+class LeadFromEmail(BaseModel):
+    name: str | None = Field(default=None, max_length=255)
+    company: str | None = Field(default=None, max_length=255)
+    email: str | None = Field(default=None, max_length=320)
+
+
+async def _pending_email(session: AsyncSession, item_id: str) -> UnmatchedEmail:
+    item = await session.get(UnmatchedEmail, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Email not found")
+    if item.status != UnmatchedStatus.PENDING:
+        raise HTTPException(status_code=409, detail=f"Email already {str(item.status).lower()}")
+    return item
+
+
+async def _attach(session: AsyncSession, lead: Lead, item: UnmatchedEmail, user: CurrentUser) -> None:
+    await lead_emails.add_email(
+        session, lead, message_id=item.message_id, direction=item.direction, from_addr=item.from_addr,
+        subject=item.subject, body_text=item.body_text, sent_at=item.sent_at, actor=user.subject)
+    item.status = UnmatchedStatus.ASSIGNED
+    item.resolved_lead_id = lead.id
+    item.updated_by = user.subject
+
+
+@router.get("/{lead_id}/emails", response_model=list[LeadEmailRead])
+async def list_lead_emails(lead_id: str, session: Session, user: ReadUser):
+    lead = await _get_visible_lead(session, lead_id, user)
+    return (await session.execute(select(LeadEmail).where(LeadEmail.lead_id == lead.id)
+                                  .order_by(LeadEmail.sent_at.desc()))).scalars().all()
+
+
+@router.post("/{lead_id}/emails/{unmatched_id}", response_model=LeadRead)
+async def attach_email_to_lead(lead_id: str, unmatched_id: str, session: Session, user: WriteUser):
+    """Put a waiting email (Email tab) on an existing lead."""
+    lead = await _get_visible_lead(session, lead_id, user)
+    item = await _pending_email(session, unmatched_id)
+    await _attach(session, lead, item, user)
+    await session.flush()
+    await record_audit(session, action="attach_email", entity_type=ENTITY_LEAD, entity_id=lead.id, actor=user.subject,
+                       new_value={"unmatched_email_id": item.id})
+    await session.refresh(lead)
+    return lead
+
+
+@router.post("/from-email/{unmatched_id}", response_model=LeadRead, status_code=status.HTTP_201_CREATED)
+async def create_lead_from_email(unmatched_id: str, payload: LeadFromEmail, session: Session, user: WriteUser):
+    """Start a lead from a waiting email: nothing is created in Customers until the lead converts."""
+    item = await _pending_email(session, unmatched_id)
+    externals = [a for a in item.external_addrs.split(",") if a]
+    email = (payload.email or (externals[0] if externals else "")).strip().lower()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=422, detail="This email has no external address to make a lead from")
+    prior = (await session.execute(select(Lead).where(func.lower(Lead.email) == email, Lead.status.in_(OPEN_STATUSES))
+                                   .order_by(Lead.created_at.asc()).limit(1))).scalars().first()
+    if prior is not None:
+        raise HTTPException(status_code=409, detail=f"There is already an open lead for {email}: {prior.name}. Attach the email to it instead.")
+    if _is_privileged(user):
+        assignee = await lead_service.pick_assignee(session, None, None)
+    else:
+        mine = await _rep_ids_for_user(session, user)
+        if not mine:
+            raise HTTPException(status_code=403, detail="Your user is not linked to an Account Manager record")
+        assignee = await session.get(SalesRep, mine[0])
+    lead = Lead(
+        submission_id=f"email-{uuid.uuid4()}", source="email",
+        name=(payload.name or "").strip() or email.split("@")[0], email=email, company=clean(payload.company),
+        submitted_at=item.sent_at, status=LeadStatus.CONTACTED if item.direction == "OUT" else LeadStatus.NEW,
+        assigned_rep_id=assignee.id if assignee else None, needs_review=False, raw_payload=None,
+        created_by=user.subject, updated_by=user.subject)
+    session.add(lead)
+    await session.flush()
+    await _attach(session, lead, item, user)
+    await session.flush()
+    await record_audit(session, action="create", entity_type=ENTITY_LEAD, entity_id=lead.id, actor=user.subject,
+                       new_value={"source": "email", "unmatched_email_id": item.id})
+    await session.refresh(lead)
+    return lead

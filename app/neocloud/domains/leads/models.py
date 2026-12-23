@@ -78,3 +78,19 @@ class Lead(Base, UUIDMixin, AuditMixin):
 
     # Everything the website sent, verbatim (incl. unknown extra fields).
     raw_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+class LeadEmail(Base, UUIDMixin, AuditMixin):
+    """An email exchanged with a lead, kept on the lead until it converts (then it moves to the customer)."""
+
+    __tablename__ = "lead_emails"
+
+    lead_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    message_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    direction: Mapped[str] = mapped_column(String(8), nullable=False)
+    from_addr: Mapped[str] = mapped_column(String(320), nullable=False)
+    subject: Mapped[str] = mapped_column(String(500), nullable=False)
+    body_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)

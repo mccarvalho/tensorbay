@@ -65,3 +65,4 @@ class UnmatchedEmail(Base, UUIDMixin, AuditMixin):
         String(16), nullable=False, default=UnmatchedStatus.PENDING, index=True
     )
     resolved_customer_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    resolved_lead_id: Mapped[str | None] = mapped_column(String(36), nullable=True)

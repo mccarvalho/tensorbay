@@ -397,6 +397,8 @@ function LeadModal({
             </p>
           </div>
 
+          <LeadEmails leadId={lead.id} />
+
           {lead.disqualified_reason && (
             <Field label="Disqualified because">{lead.disqualified_reason}</Field>
           )}
@@ -488,6 +490,30 @@ function LeadModal({
         defaults={oppDefaults}
       />
     </>
+  );
+}
+
+interface LeadEmailRow { id: string; direction: 'IN' | 'OUT'; from_addr: string; subject: string; body_text: string | null; sent_at: string }
+
+// Emails exchanged with the lead (they follow it automatically; on conversion they move to the customer).
+function LeadEmails({ leadId }: { leadId: string }) {
+  const q = useQuery({ queryKey: ['lead-emails', leadId], queryFn: () => api.get<LeadEmailRow[]>(`/v1/leads/${leadId}/emails`) });
+  const [open, setOpen] = useState<string | null>(null);
+  const rows = q.data ?? [];
+  if (!rows.length) return null;
+  return (
+    <div className="flex flex-col gap-2" data-testid="lead-emails">
+      <span className="label">Emails ({rows.length})</span>
+      {rows.map((m) => (
+        <div key={m.id} className="rounded-xl border border-white/5 bg-white/5 p-3 text-sm">
+          <button type="button" className="flex w-full items-center justify-between gap-3 text-left" onClick={() => setOpen(open === m.id ? null : m.id)}>
+            <span className="text-white">{m.subject}</span>
+            <span className="shrink-0 text-xs text-grape-soft">{m.direction === 'IN' ? 'Received' : 'Sent'} · {when(m.sent_at)}</span>
+          </button>
+          {open === m.id && <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap text-xs text-grape-soft">{m.body_text || '(no text)'}</pre>}
+        </div>
+      ))}
+    </div>
   );
 }
 

@@ -68,6 +68,17 @@ async def process_email(
         )
 
     if not contacts:
+        # Not a customer yet: if it is an open lead, the email goes to the lead.
+        from neocloud.domains.leads import emails as lead_emails
+        leads = (await lead_emails.open_leads_for(session, externals))[:1]
+        for lead in leads:
+            added = await lead_emails.add_email(
+                session, lead, message_id=email.message_id, direction=_direction(email, internal),
+                from_addr=email.from_addr, subject=email.subject, body_text=email.body_text or None,
+                sent_at=email.sent_at, actor=f"gmail:{mailbox.address}")
+            result.logged += int(added)
+        if leads:
+            return result
         if mailbox.capture_unmatched and externals:
             exists = (
                 await session.execute(

@@ -112,7 +112,7 @@ deployment; (4) build and sync the prod web; (5) load DEP-001 and the Positivo o
   receipt deadline (`documents/businessdays.py`: Monday to Friday without US federal holidays; marked `[draft]`), the remaining-payment
   installments (A and C monthly, B quarterly, D none; marked `[draft]`), the facility (full address of the data center of the availability
   line chosen on the opportunity), TensorBay's account manager in the Escrow contacts, the Escrow B.2 amounts (committed, paid, outstanding),
-  TensorBay's bank in the Order Form payment instructions (JPMorgan Chase, routing and account in `deal.TENSORBAY`; SWIFT and everything about the
+  TensorBay's bank in the Order Form payment instructions (JPMorgan Chase, routing and account in `deal.TENSORBAY`; SWIFT CHASUS33 added later; everything about the
   escrow stay blank) and the NDA Effective Date. With no MSA date those dates stay blank.
 - **Referral Agreement** (v2, flat 3%): `GET /v1/sales/referrals/{id}/agreement` (DOCX) and `POST .../agreement/drive` (`Referrals/<partner>/`).
   The partner card (Commercial > Referrals) holds legal name, form, jurisdiction, registration, address and signatory (`f0a1b2c3d4e5`).

@@ -109,6 +109,14 @@ export default function Leads() {
   const open = (leads.data ?? []).find((l) => l.id === openId) ?? null;
   const refresh = () => qc.invalidateQueries({ queryKey: ['leads'] });
 
+  const toast = useToast();
+  const [editingLead, setEditingLead] = useState<Lead | null>(null);
+  const removeLead = useMutation({
+    mutationFn: (id: string) => api.del(`/v1/leads/${id}`),
+    onSuccess: () => { toast.success('Lead deleted'); refresh(); },
+    onError: (e) => toast.error(errMessage(e, 'Could not delete the lead')),
+  });
+
   const newCount = (leads.data ?? []).filter((l) => l.status === 'NEW').length;
 
   const columns: Array<Column<Lead>> = [
@@ -151,7 +159,20 @@ export default function Leads() {
     },
     {
       key: 'actions', header: '', className: 'text-right',
-      render: (l) => <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={() => setOpenId(l.id)}>Open</button>,
+      render: (l) => (
+        <div className="flex justify-end gap-1.5">
+          <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={() => setOpenId(l.id)}>Open</button>
+          {canWrite && (
+            <button type="button" className="btn-ghost px-2.5 py-1 text-xs" data-testid="lead-row-edit" onClick={() => setEditingLead(l)}>Edit</button>
+          )}
+          {canWrite && l.status !== 'CONVERTED' && (
+            <button type="button" className="btn-ghost px-2.5 py-1 text-xs text-flamingo" data-testid="lead-row-delete" disabled={removeLead.isPending}
+              onClick={() => {
+                if (confirm(`Delete the lead ${l.name}? Emails kept on it that came from the Email tab go back to the queue; the others are removed. This cannot be undone.`)) removeLead.mutate(l.id);
+              }}>Delete</button>
+          )}
+        </div>
+      ),
     },
   ];
 
@@ -192,6 +213,10 @@ export default function Leads() {
           rowKey={(l) => l.id}
           empty={<EmptyState title="No leads" hint="Website pricing requests appear here automatically. You can also add one with “New lead”." />}
         />
+      )}
+
+      {editingLead && (
+        <EditLeadModal lead={editingLead} onClose={() => setEditingLead(null)} onSaved={() => { setEditingLead(null); refresh(); }} />
       )}
 
       {creating && (

@@ -4,7 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from neocloud.domains.sales.models import GPUS_PER_SERVER, QuoteStatus, SalesStage
 
@@ -43,9 +43,25 @@ class OpportunityBase(BaseModel):
     account_owner: str | None = None
     account_owner_email: str | None = None
     account_owner_sub: str | None = None
+    ae_id: str | None = Field(default=None, max_length=36)
+    am_id: str | None = Field(default=None, max_length=36)
+    referral_id: str | None = Field(default=None, max_length=36)
+    price_per_gpu_hour: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=4)
+    payment_status: Literal["UNPAID", "PARTIAL", "PAID"] | None = None
+    paid_amount: Decimal | None = Field(default=None, ge=0)
+    paid_date: date | None = None
 
 
 class OpportunityCreate(OpportunityBase):
+    # With a price per GPU-hour the MRR is calculated, so it may be left out.
+    expected_mrr: Decimal | None = None  # type: ignore[assignment]
+
+    @model_validator(mode="after")
+    def _price_or_mrr(self) -> "OpportunityCreate":
+        if self.expected_mrr is None and self.price_per_gpu_hour is None:
+            raise ValueError("Give the price per GPU-hour (the MRR is calculated) or the MRR")
+        return self
+
     # Only new and edited deals: older deals with other sizes must still be listed.
     _servers = field_validator("quantity")(_whole_servers)
 
@@ -75,6 +91,13 @@ class OpportunityUpdate(BaseModel):
     account_owner: str | None = None
     account_owner_email: str | None = None
     account_owner_sub: str | None = None
+    ae_id: str | None = Field(default=None, max_length=36)
+    am_id: str | None = Field(default=None, max_length=36)
+    referral_id: str | None = Field(default=None, max_length=36)
+    price_per_gpu_hour: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=4)
+    payment_status: Literal["UNPAID", "PARTIAL", "PAID"] | None = None
+    paid_amount: Decimal | None = Field(default=None, ge=0)
+    paid_date: date | None = None
 
     _servers = field_validator("quantity")(_whole_servers)
 
@@ -97,6 +120,9 @@ class OpportunityRead(OpportunityBase):
     stage_before_hold: str | None = None
     availability_offer_id: str | None = None
     committed_qty: int | None = None
+    price_status: str | None = None
+    price_approved_by: str | None = None
+    payment_status: str = "UNPAID"  # type: ignore[assignment]
     min_order_status: str | None = None
     min_order_approved_by: str | None = None
     created_at: datetime

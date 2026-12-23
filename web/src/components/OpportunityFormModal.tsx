@@ -73,6 +73,9 @@ export interface Opportunity {
   latest_delivery_date: string | null;
   availability_offer_id?: string | null;
   committed_qty?: number | null;
+  ae_id?: string | null; am_id?: string | null; referral_id?: string | null;
+  price_per_gpu_hour?: string | number | null; price_status?: 'PENDING' | 'APPROVED' | null;
+  payment_status?: 'UNPAID' | 'PARTIAL' | 'PAID'; paid_amount?: string | number | null; paid_date?: string | null;
   min_order_status?: 'PENDING' | 'APPROVED' | null;
   min_order_approved_by?: string | null;
 }
@@ -100,6 +103,9 @@ export interface OpportunityInput {
   payment_structure: string;
   first_delivery_date: string | null;
   latest_delivery_date: string | null;
+  ae_id: string; am_id: string; referral_id: string;
+  price_per_gpu_hour: string;
+  payment_status: 'UNPAID' | 'PARTIAL' | 'PAID'; paid_amount: string; paid_date: string | null;
 }
 
 interface CapacityCheck {
@@ -143,6 +149,8 @@ export function emptyOpportunity(stage: SalesStage = 'NEW_LEAD'): OpportunityInp
     duration_months: 12,
     commercial_model: 'GPU_MONTHLY',
     expected_mrr: 0,
+    ae_id: '', am_id: '', referral_id: '', price_per_gpu_hour: '',
+    payment_status: 'UNPAID', paid_amount: '', paid_date: null,
     probability: stageProb(stage),
     sales_stage: stage,
     account_owner: currentUserOwner().name,
@@ -206,6 +214,9 @@ export default function OpportunityFormModal({
         duration_months: editing.duration_months,
         commercial_model: editing.commercial_model,
         expected_mrr: Number(editing.expected_mrr),
+        ae_id: editing.ae_id ?? '', am_id: editing.am_id ?? '', referral_id: editing.referral_id ?? '',
+        price_per_gpu_hour: editing.price_per_gpu_hour == null ? '' : String(Number(editing.price_per_gpu_hour)),
+        payment_status: editing.payment_status ?? 'UNPAID', paid_amount: editing.paid_amount == null ? '' : String(Number(editing.paid_amount)), paid_date: editing.paid_date ?? null,
         probability: editing.probability,
         sales_stage: editing.sales_stage,
         account_owner: editing.account_owner,
@@ -264,6 +275,12 @@ export default function OpportunityFormModal({
       upfront_pct: (form.upfront_pct.trim() === '' ? null : Number(form.upfront_pct)) as unknown as string,
       payment_structure: blank(form.payment_structure),
       node_spec: blank(form.node_spec),
+      ae_id: (form.ae_id || null) as unknown as string, am_id: (form.am_id || null) as unknown as string, referral_id: (form.referral_id || null) as unknown as string,
+      price_per_gpu_hour: (form.price_per_gpu_hour.trim() === '' ? null : Number(form.price_per_gpu_hour)) as unknown as string,
+      expected_mrr: priceNum > 0 ? calcMrr : form.expected_mrr,
+      payment_status: form.payment_status,
+      paid_amount: (form.paid_amount.trim() === '' ? null : Number(form.paid_amount)) as unknown as string,
+      paid_date: form.paid_date || null,
     };
     if (editing) updateMut.mutate({ id: editing.id, payload: { ...payload, ...(COMMITTED_STAGES.includes(form.sales_stage) ? { availability_offer_id: lineId } : {}) } as Partial<OpportunityInput> });
     else createMut.mutate(payload);
@@ -276,6 +293,35 @@ export default function OpportunityFormModal({
   const listRate = findRate(rates.data ?? [], form.gpu_model, form.duration_months, upfront);
   const rateText = rateOptions(rates.data ?? [], form.gpu_model);
   const listMrr = listRate ? Math.round(Number(listRate.price_per_gpu_hour) * form.quantity * HOURS_PER_MONTH * 100) / 100 : 0;
+  // Price per GPU-hour: the MRR follows it (GPUs x price x 730 h). The availability list gives the range.
+  const priceNum = Number(form.price_per_gpu_hour) || 0;
+  const calcMrr = Math.round(priceNum * form.quantity * HOURS_PER_MONTH * 100) / 100;
+  const range = useQuery({
+    queryKey: ['price-range', form.gpu_model],
+    queryFn: () => api.get<{ min_price: string | null; max_price: string | null; lines: number }>(`/v1/capacity/availability/price-range?gpu_model=${encodeURIComponent(form.gpu_model)}`),
+    enabled: open && !!form.gpu_model, staleTime: 60_000,
+  });
+  const rMin = range.data?.min_price != null ? Number(range.data.min_price) : null;
+  const rMax = range.data?.max_price != null ? Number(range.data.max_price) : null;
+  const belowMin = priceNum > 0 && rMin != null && priceNum < rMin;
+  // A new deal starts at the maximum price of the availability list (the rep may lower it down to the minimum).
+  useEffect(() => {
+    if (open && !editing && form.price_per_gpu_hour === '' && rMax != null) setForm((f) => (f.price_per_gpu_hour === '' ? { ...f, price_per_gpu_hour: String(rMax) } : f));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rMax, open, editing?.id]);
+  const people = useQuery({ queryKey: ['sales-people'], queryFn: () => api.get<Array<{ id: string; name: string; type: 'AE' | 'AM' | 'FINDER' }>>('/v1/sales/people'), enabled: open, staleTime: 60_000 });
+  const ofType = (t: string) => (people.data ?? []).filter((x) => x.type === t);
+  const [newRef, setNewRef] = useState<string | null>(null);
+  const refMut = useMutation({
+    mutationFn: (name: string) => api.post<{ id: string; name: string }>('/v1/sales/referrals', { name }),
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['sales-people'] }); setForm((f) => ({ ...f, referral_id: r.id })); setNewRef(null); toast.success(`Referral ${r.name} registered`); },
+    onError: (e) => toast.error(errMessage(e, 'Could not register the referral')),
+  });
+  const approvePriceMut = useMutation({
+    mutationFn: () => api.post<Opportunity>(`/v1/sales/opportunities/${editing!.id}/approve-price`, {}),
+    onSuccess: (o) => { invalidate(); toast.success('Price approved'); onSaved?.(o); onClose(); },
+    onError: (e) => toast.error(errMessage(e, 'Could not approve')),
+  });
   const approveMut = useMutation({
     mutationFn: () => api.post<Opportunity>(`/v1/sales/opportunities/${editing!.id}/approve-minimum`, {}),
     onSuccess: (o) => { invalidate(); toast.success('Order approved'); onSaved?.(o); onClose(); },
@@ -376,12 +422,26 @@ export default function OpportunityFormModal({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="label" htmlFor="opp_mrr">Expected MRR (USD)</label>
+              <label className="label" htmlFor="opp_price">Price per GPU-hour (USD)</label>
+              <input id="opp_price" type="number" min={0} step="0.0001" className="input" data-testid="opp-price"
+                value={form.price_per_gpu_hour} onChange={(e) => setForm({ ...form, price_per_gpu_hour: e.target.value })} />
+              {(rMin != null || rMax != null) && (
+                <p className="mt-1 text-xs text-grape-soft" data-testid="price-range">
+                  Availability range: {rMin != null ? `min US$ ${rMin.toFixed(2)}` : ''}{rMin != null && rMax != null ? ' · ' : ''}{rMax != null ? `max US$ ${rMax.toFixed(2)}` : ''}
+                  {rMax != null && priceNum !== rMax && <> · <button type="button" className="text-cyan underline" onClick={() => setForm({ ...form, price_per_gpu_hour: String(rMax) })}>use the maximum</button></>}
+                </p>
+              )}
+              {belowMin && <p className="mt-1 text-xs text-amber-300" data-testid="below-min">Below the minimum: {canApprove ? 'saving it as an administrator approves it.' : 'it is saved, but an administrator must approve it before it moves past the proposal.'}</p>}
+            </div>
+            <div>
+              <label className="label" htmlFor="opp_mrr">Expected MRR (USD){priceNum > 0 ? ' · calculated' : ''}</label>
               <input
                 id="opp_mrr" type="number" min={0} step="0.01" className="input" required
-                value={form.expected_mrr}
+                readOnly={priceNum > 0}
+                value={priceNum > 0 ? calcMrr : form.expected_mrr}
                 onChange={(e) => setForm({ ...form, expected_mrr: Number(e.target.value) })}
               />
+              {priceNum > 0 && <p className="mt-1 text-xs text-grape-soft">{num(form.quantity)} GPUs × US$ {priceNum} × {HOURS_PER_MONTH} h</p>}
               {listRate ? (
                 <p className="mt-1 text-xs text-grape-soft" data-testid="list-price">
                   List price <span className="text-white">US$ {Number(listRate.price_per_gpu_hour).toFixed(2)}</span> per GPU-hour
@@ -555,9 +615,73 @@ export default function OpportunityFormModal({
             <ErrorState error={createMut.error ?? updateMut.error} />
           )}
 
+          <div className="flex flex-col gap-3 border-t border-white/10 pt-4">
+            <span className="eyebrow">PEOPLE &amp; PAYMENT</span>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label className="label" htmlFor="opp_ae">AE (Account Executive)</label>
+                <select id="opp_ae" className="input" value={form.ae_id} onChange={(e) => setForm({ ...form, ae_id: e.target.value })}>
+                  <option value="">—</option>{ofType('AE').map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="label" htmlFor="opp_am">AM (Account Manager)</label>
+                <select id="opp_am" className="input" value={form.am_id} onChange={(e) => setForm({ ...form, am_id: e.target.value })}>
+                  <option value="">—</option>{ofType('AM').map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="label" htmlFor="opp_ref">Referral</label>
+                <select id="opp_ref" className="input" value={form.referral_id} onChange={(e) => { if (e.target.value === '__new') setNewRef(''); else setForm({ ...form, referral_id: e.target.value }); }}>
+                  <option value="">No referral</option>
+                  {ofType('FINDER').map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  <option value="__new">+ New referral…</option>
+                </select>
+              </div>
+            </div>
+            {newRef !== null && (
+              <div className="flex items-end gap-2" data-testid="new-referral">
+                <div className="flex-1"><label className="label" htmlFor="opp_ref_name">New referral name</label>
+                  <input id="opp_ref_name" className="input" value={newRef} onChange={(e) => setNewRef(e.target.value)} /></div>
+                <button type="button" className="btn-primary" disabled={!newRef.trim() || refMut.isPending} onClick={() => refMut.mutate(newRef.trim())}>Register</button>
+                <button type="button" className="btn-ghost" onClick={() => setNewRef(null)}>Cancel</button>
+              </div>
+            )}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label className="label" htmlFor="opp_paid">Payment</label>
+                <select id="opp_paid" className="input" value={form.payment_status} data-testid="opp-payment"
+                  onChange={(e) => setForm({ ...form, payment_status: e.target.value as OpportunityInput['payment_status'] })}>
+                  <option value="UNPAID">Unpaid</option><option value="PARTIAL">Partially paid</option><option value="PAID">Paid</option>
+                </select>
+              </div>
+              {form.payment_status !== 'UNPAID' && (
+                <>
+                  <div>
+                    <label className="label" htmlFor="opp_paid_amt">Amount paid (USD){form.payment_status === 'PAID' ? ' · blank = full value' : ''}</label>
+                    <input id="opp_paid_amt" type="number" min={0} step="0.01" className="input" required={form.payment_status === 'PARTIAL'}
+                      value={form.paid_amount} onChange={(e) => setForm({ ...form, paid_amount: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="opp_paid_date">Paid on</label>
+                    <DateInput id="opp_paid_date" className="input" value={form.paid_date ?? ''} onChange={(e) => setForm({ ...form, paid_date: e.target.value || null })} />
+                  </div>
+                </>
+              )}
+            </div>
+            <p className="text-xs text-grape-soft">Payment is tracked apart from the stage: a deal can be paid before the deployment is done.</p>
+          </div>
+
           {/* Stays in view while the form scrolls */}
           <div className="sticky bottom-0 -mb-1 flex justify-end gap-3 border-t border-white/10 bg-space-700 py-3">
             <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+            {editing?.price_status === 'PENDING' && canApprove && (
+              <button type="button" className="btn-ghost mr-auto text-amber-300" disabled={approvePriceMut.isPending}
+                onClick={() => approvePriceMut.mutate()} data-testid="approve-price">Approve price below the minimum</button>
+            )}
+            {editing?.price_status === 'PENDING' && !canApprove && (
+              <span className="mr-auto self-center text-xs text-amber-300">Price waiting for an administrator's approval</span>
+            )}
             {editing?.min_order_status === 'PENDING' && canApprove && (
               <button type="button" className="btn-ghost mr-auto text-amber-300" disabled={approveMut.isPending}
                 onClick={() => approveMut.mutate()} data-testid="approve-minimum">Approve order below the minimum</button>

@@ -26,7 +26,7 @@ const OPERATIONAL_STATUSES: OperationalStatus[] = ['ONLINE', 'OFFLINE', 'MAINTEN
 const COMMERCIAL_STATUSES: CommercialStatus[] = ['AVAILABLE', 'RESERVED', 'ALLOCATED'];
 
 interface Region { id: string; code: string; name: string }
-interface Datacenter { id: string; region_id: string; code: string; name: string }
+interface Datacenter { id: string; region_id: string; code: string; name: string; address_line?: string | null; city?: string | null; state?: string | null; postal_code?: string | null; country?: string | null }
 interface Cluster { id: string; datacenter_id: string; code: string; name: string; gpu_model: string }
 interface Rack { id: string; cluster_id: string; code: string }
 interface Server { id: string; rack_id: string; code: string }
@@ -192,13 +192,16 @@ function DatacentersTab({ canWrite }: { canWrite: boolean }) {
 
   const [open, setOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
-  const [form, setForm] = useState({ region_id: '', code: '', name: '' });
-  const reset = () => { setEditId(null); setForm({ region_id: '', code: '', name: '' }); };
+  const blankDc = { region_id: '', code: '', name: '', address_line: '', city: '', state: '', postal_code: '', country: '' };
+  const [form, setForm] = useState(blankDc);
+  const reset = () => { setEditId(null); setForm(blankDc); };
+  const nul = (v: string) => v.trim() || null;
+  const body = () => ({ ...form, address_line: nul(form.address_line), city: nul(form.city), state: nul(form.state), postal_code: nul(form.postal_code), country: nul(form.country) });
 
   const save = useMutation({
     mutationFn: () => editId
-      ? api.patch<Datacenter>(`/v1/inventory/datacenters/${editId}`, form)
-      : api.post<Datacenter>('/v1/inventory/datacenters', form),
+      ? api.patch<Datacenter>(`/v1/inventory/datacenters/${editId}`, body())
+      : api.post<Datacenter>('/v1/inventory/datacenters', body()),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['inventory', 'datacenters'] }); setOpen(false); reset(); },
   });
   const del = useMutation({
@@ -210,8 +213,9 @@ function DatacentersTab({ canWrite }: { canWrite: boolean }) {
     { key: 'code', header: 'Code', render: (r) => <span className="font-medium text-white">{r.code}</span> },
     { key: 'name', header: 'Name' },
     { key: 'region_id', header: 'Region', render: (r) => <Badge tone="cyan">{regionName(r.region_id)}</Badge> },
+    { key: 'addr', header: 'Address', render: (r) => <span className="text-xs text-grape-soft">{[r.address_line, r.city, r.state, r.postal_code, r.country].filter(Boolean).join(', ') || '—'}</span> },
     ...(canWrite ? [{ key: 'a', header: '', className: 'text-right', render: (r: Datacenter) => (
-      <ActionCell onEdit={() => { setEditId(r.id); setForm({ region_id: r.region_id, code: r.code, name: r.name }); setOpen(true); }}
+      <ActionCell onEdit={() => { setEditId(r.id); setForm({ region_id: r.region_id, code: r.code, name: r.name, address_line: r.address_line ?? '', city: r.city ?? '', state: r.state ?? '', postal_code: r.postal_code ?? '', country: r.country ?? '' }); setOpen(true); }}
         onDelete={() => { if (confirm(`Delete datacenter ${r.code}?`)) del.mutate(r.id); }} />) } as Column<Datacenter>] : []),
   ];
 
@@ -233,6 +237,13 @@ function DatacentersTab({ canWrite }: { canWrite: boolean }) {
           </Field>
           <Field label="Code"><input className="input" required placeholder="DC-MIA-01" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></Field>
           <Field label="Name"><input className="input" required placeholder="Miami 01" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+          <Field label="Street and number"><input className="input" placeholder="Rua Exemplo, 100" value={form.address_line} onChange={(e) => setForm({ ...form, address_line: e.target.value })} /></Field>
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="City"><input className="input" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} /></Field>
+            <Field label="State"><input className="input" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} /></Field>
+            <Field label="Postal code"><input className="input" value={form.postal_code} onChange={(e) => setForm({ ...form, postal_code: e.target.value })} /></Field>
+            <Field label="Country"><input className="input" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} /></Field>
+          </div>
           {save.isError && <ErrorState error={save.error} />}
           <ModalFooter editId={editId} pending={save.isPending} onCancel={() => { setOpen(false); reset(); }} noun="Datacenter" />
         </form>

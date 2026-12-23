@@ -14,6 +14,7 @@ import {
   type MacroStage, type SalesStage,
 } from '../salesStages';
 import { fmtDate } from '../dates';
+import { usePeople } from '../people';
 
 export interface BoardOpportunity {
   id: string;
@@ -27,6 +28,8 @@ export interface BoardOpportunity {
   probability: number;
   sales_stage: string;
   account_owner: string | null;
+  ae_id?: string | null; am_id?: string | null; referral_id?: string | null;
+  payment_status?: string; price_status?: string | null;
   region?: string | null;
   assigned_to?: string | null;
   next_action?: string | null;
@@ -83,6 +86,7 @@ export default function PipelineBoard({
 }: Props) {
   // The id lives in a ref as well as state: `dragover` can fire before React has
   // re-rendered after `dragstart`, and the handlers must already know a drag is on.
+  const { name: personName } = usePeople();
   const dragRef = useRef<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -162,6 +166,13 @@ export default function PipelineBoard({
           <span className={`rounded-full border px-2 py-0.5 text-[11px] ${noEscrow ? 'border-white/10 text-grape-soft' : 'border-cyan/40 text-cyan'}`}>
             {noEscrow ? 'No escrow' : 'Escrow'}
           </span>
+          {o.payment_status && o.payment_status !== 'UNPAID' && (
+            <span className={`rounded-full border px-2 py-0.5 text-[11px] ${o.payment_status === 'PAID' ? 'border-emerald-300/50 text-emerald-300' : 'border-amber-300/50 text-amber-300'}`}
+              data-testid={`paid-${o.id}`}>{o.payment_status === 'PAID' ? 'Paid' : 'Partially paid'}</span>
+          )}
+          {o.price_status === 'PENDING' && (
+            <span className="rounded-full border border-amber-300/50 px-2 py-0.5 text-[11px] text-amber-300" title="Price below the availability minimum: an administrator must approve it">Price approval pending</span>
+          )}
           {o.min_order_status === 'PENDING' && (
             <span className="rounded-full border border-amber-300/50 px-2 py-0.5 text-[11px] text-amber-300"
               title="Below 32 servers (256 GPUs): an administrator must approve it" data-testid={`approval-${o.id}`}>
@@ -171,6 +182,13 @@ export default function PipelineBoard({
         </div>
         <div className="text-xs text-grape-soft">
           <div className="truncate">Owner: <span className="text-white">{o.account_owner ?? '—'}</span></div>
+          {(o.ae_id || o.am_id || o.referral_id) && (
+            <div className="truncate" data-testid={`people-${o.id}`}>
+              {o.ae_id ? <>AE <span className="text-white">{personName(o.ae_id)}</span></> : null}{o.ae_id && o.am_id ? ' · ' : ''}
+              {o.am_id ? <>AM <span className="text-white">{personName(o.am_id)}</span></> : null}
+              {o.referral_id ? <> · Ref <span className="text-white">{personName(o.referral_id)}</span></> : null}
+            </div>
+          )}
           <div className="truncate">
             Assigned: <span className="text-white">{macro?.department.split(' · ')[0] ?? '—'}</span>
             {o.assigned_to ? ` (${o.assigned_to})` : ''}

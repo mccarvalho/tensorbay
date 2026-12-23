@@ -348,6 +348,11 @@ async def generate_for_opportunity(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             "This order is below the 32-server minimum and waits for an administrator's approval.",
         )
+    if opp.price_status == "PENDING" and payload.doc_type.value in generator.COMMITMENT_DOCS:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "The price per GPU-hour is below the availability minimum and waits for an administrator's approval.",
+        )
     version = await generator.next_version(session, opp.id, payload.doc_type)
     document = GeneratedDocument(
         doc_type=payload.doc_type,

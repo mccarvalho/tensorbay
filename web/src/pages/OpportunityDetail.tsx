@@ -20,6 +20,7 @@ import DealDocuments from '../components/DealDocuments';
 import OrderFormIntakePanel from '../components/OrderFormIntakePanel';
 import { STAGE_LABEL, STAGE_TONE, type SalesStage } from '../salesStages';
 import { fmtDate } from '../dates';
+import { usePeople, PAYMENT_LABEL } from '../people';
 
 type QuoteStatus = 'DRAFT' | 'SENT' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED';
 
@@ -28,6 +29,8 @@ interface Opportunity {
   expected_start: string | null; duration_months: number; commercial_model: string;
   expected_mrr: string | number; probability: number; sales_stage: SalesStage;
   account_owner: string | null; account_owner_email: string | null;
+  ae_id?: string | null; am_id?: string | null; referral_id?: string | null; price_per_gpu_hour?: string | number | null;
+  payment_status?: string; paid_amount?: string | number | null; paid_date?: string | null;
 }
 interface QuoteItem { id: string; sku_id: string; quantity: number; unit_price: string | number; discount_pct: string | number }
 interface Quote {
@@ -46,6 +49,7 @@ const money = (v: string | number) =>
 export default function OpportunityDetail() {
   const { id = '' } = useParams();
 
+  const { name: personName } = usePeople();
   const oppQuery = useQuery({
     queryKey: ['opportunity', id],
     queryFn: () => api.get<Opportunity>(`/v1/sales/opportunities/${id}`),
@@ -99,6 +103,7 @@ export default function OpportunityDetail() {
             <>
               <Link to={`/customers/${o.customer_id}`} className="text-cyan hover:underline">{customerName(o.customer_id)}</Link>
               {o.account_owner ? ` · owner ${o.account_owner}` : ''}
+              {o.ae_id ? ` · AE ${personName(o.ae_id)}` : ''}{o.am_id ? ` · AM ${personName(o.am_id)}` : ''}{o.referral_id ? ` · Referral ${personName(o.referral_id)}` : ''}
             </>
           }
         />
@@ -108,6 +113,8 @@ export default function OpportunityDetail() {
         <KpiCard label="Stage" value={<Badge tone={STAGE_TONE[o.sales_stage] ?? 'neutral'}>{STAGE_LABEL[o.sales_stage] ?? o.sales_stage}</Badge>} accent="white" />
         <KpiCard label="Probability" value={`${o.probability}%`} accent="cyan" />
         <KpiCard label="Expected MRR" value={money(o.expected_mrr)} accent="cyan" />
+        {o.price_per_gpu_hour != null && <KpiCard label="Price / GPU-hour" value={`US$ ${Number(o.price_per_gpu_hour).toFixed(2)}`} accent="white" />}
+        <KpiCard label="Payment" value={<Badge tone={o.payment_status === 'PAID' ? 'success' : o.payment_status === 'PARTIAL' ? 'warning' : 'neutral'}>{PAYMENT_LABEL[o.payment_status ?? 'UNPAID']}</Badge>} accent="white" />
         <KpiCard label="Model" value={o.commercial_model} accent="grape" />
         <KpiCard label="Term" value={`${o.duration_months} mo`} accent="white" />
         <KpiCard label="Start" value={fmtDate(o.expected_start) || '—'} accent="white" />

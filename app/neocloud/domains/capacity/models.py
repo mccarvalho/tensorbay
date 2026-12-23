@@ -133,6 +133,13 @@ class AvailabilityOffer(Base, UUIDMixin, AuditMixin):
     total_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
     available_qty: Mapped[int] = mapped_column(Integer, nullable=False)
     price_per_gpu_hour: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
+    # Price range per GPU-hour: the maximum is what the opportunity form proposes; below the minimum a deal
+    # needs an administrator.
+    min_price_per_gpu_hour: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
+    max_price_per_gpu_hour: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
+    # Inventory data center this line sits in (its address is used when the line has none of its own).
+    datacenter_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    address: Mapped[str | None] = mapped_column(String(500), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Set when a deployment (Supply Chain) manages this line: edited there, not by hand.

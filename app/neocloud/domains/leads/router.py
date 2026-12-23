@@ -453,6 +453,11 @@ async def update_lead(lead_id: str, payload: LeadUpdate, session: Session, user:
             raise HTTPException(status_code=403, detail="Only managers can reassign leads")
         if await session.get(SalesRep, changes["assigned_rep_id"]) is None:
             raise HTTPException(status_code=404, detail="Assigned rep not found")
+    for required in ("name", "email"):
+        if required in changes and not changes[required]:
+            raise HTTPException(status_code=422, detail=f"{required} cannot be empty")
+    if "email" in changes:
+        changes["email"] = str(changes["email"]).strip().lower()
     for key, value in changes.items():
         setattr(lead, key, value)
     lead.updated_by = user.subject
@@ -467,6 +472,22 @@ async def update_lead(lead_id: str, payload: LeadUpdate, session: Session, user:
     )
     await session.refresh(lead)
     return lead
+
+
+@router.delete("/{lead_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+async def delete_lead(lead_id: str, session: Session, user: WriteUser) -> None:
+    """Delete a lead that did not become a customer. Emails that waited in the Email tab go back there."""
+    lead = await _get_visible_lead(session, lead_id, user)
+    if lead.status == LeadStatus.CONVERTED:
+        raise HTTPException(status_code=409, detail="A converted lead is linked to a customer and can't be deleted")
+    returned = (await session.execute(select(UnmatchedEmail).where(UnmatchedEmail.resolved_lead_id == lead.id))).scalars().all()
+    for item in returned:
+        item.status, item.resolved_lead_id, item.updated_by = UnmatchedStatus.PENDING, None, user.subject
+    for em in (await session.execute(select(LeadEmail).where(LeadEmail.lead_id == lead.id))).scalars().all():
+        await session.delete(em)
+    await record_audit(session, action="delete", entity_type=ENTITY_LEAD, entity_id=lead.id, actor=user.subject,
+                       new_value={"name": lead.name, "email": lead.email, "status": str(lead.status)})
+    await session.delete(lead)
 
 
 @router.post("/{lead_id}/disqualify", response_model=LeadRead)

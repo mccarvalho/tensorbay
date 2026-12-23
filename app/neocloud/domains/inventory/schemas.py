@@ -37,12 +37,22 @@ class DatacenterCreate(BaseModel):
     region_id: str
     code: str = Field(..., max_length=32)
     name: str = Field(..., max_length=255)
+    address_line: str | None = Field(default=None, max_length=255)
+    city: str | None = Field(default=None, max_length=128)
+    state: str | None = Field(default=None, max_length=128)
+    postal_code: str | None = Field(default=None, max_length=32)
+    country: str | None = Field(default=None, max_length=128)
 
 
 class DatacenterUpdate(BaseModel):
     region_id: str | None = None
     code: str | None = Field(default=None, max_length=32)
     name: str | None = Field(default=None, max_length=255)
+    address_line: str | None = Field(default=None, max_length=255)
+    city: str | None = Field(default=None, max_length=128)
+    state: str | None = Field(default=None, max_length=128)
+    postal_code: str | None = Field(default=None, max_length=32)
+    country: str | None = Field(default=None, max_length=128)
 
 
 class DatacenterRead(BaseModel):
@@ -52,6 +62,11 @@ class DatacenterRead(BaseModel):
     region_id: str
     code: str
     name: str
+    address_line: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str | None = None
     created_at: datetime
     updated_at: datetime
 

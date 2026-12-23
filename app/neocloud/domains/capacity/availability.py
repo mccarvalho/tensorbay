@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,7 @@ from neocloud.auth.rbac import Permission
 from neocloud.db.session import get_session
 from neocloud.domains.capacity.models import AvailabilityOffer
 from neocloud.domains.catalog import ratecard
+from neocloud.domains.inventory.models import Datacenter
 from neocloud.domains.catalog.models import RateCard
 
 router = APIRouter(prefix="/capacity/availability", tags=["Capacity"])
@@ -25,6 +26,8 @@ ReadUser = Annotated[CurrentUser, Depends(require_permission(Permission.CAPACITY
 WriteUser = Annotated[CurrentUser, Depends(require_permission(Permission.INVENTORY_WRITE))]
 Session = Annotated[AsyncSession, Depends(get_session)]
 ENTITY = "capacity.availability"
+# What can still be edited by hand on a line a deployment manages.
+_PRICING_FIELDS = {"price_per_gpu_hour", "min_price_per_gpu_hour", "max_price_per_gpu_hour", "datacenter_id", "address"}
 
 
 class OfferBase(BaseModel):
@@ -37,8 +40,19 @@ class OfferBase(BaseModel):
     total_qty: int | None = Field(default=None, ge=0)
     available_qty: int = Field(..., ge=0)
     price_per_gpu_hour: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=4)
+    min_price_per_gpu_hour: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=4)
+    max_price_per_gpu_hour: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=4)
+    datacenter_id: str | None = Field(default=None, max_length=36)
+    address: str | None = Field(default=None, max_length=500)
     currency: str = Field(default="USD", min_length=3, max_length=3)
     notes: str | None = None
+
+    @model_validator(mode="after")
+    def _range(self) -> "OfferBase":
+        if (self.min_price_per_gpu_hour is not None and self.max_price_per_gpu_hour is not None
+                and self.min_price_per_gpu_hour > self.max_price_per_gpu_hour):
+            raise ValueError("The minimum price cannot be above the maximum")
+        return self
 
     @field_validator("available_from")
     @classmethod
@@ -60,6 +74,10 @@ class OfferUpdate(BaseModel):
     total_qty: int | None = Field(default=None, ge=0)
     available_qty: int | None = Field(default=None, ge=0)
     price_per_gpu_hour: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=4)
+    min_price_per_gpu_hour: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=4)
+    max_price_per_gpu_hour: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=4)
+    datacenter_id: str | None = Field(default=None, max_length=36)
+    address: str | None = Field(default=None, max_length=500)
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     notes: str | None = None
 
@@ -83,6 +101,7 @@ class OfferRead(OfferBase):
     # List price tiers of this platform (rate card); orders of 32 servers or more.
     rates: list[RateTier] = []
     deployment_id: str | None = None  # managed by a deployment: edit it there
+    datacenter_name: str | None = None  # of the linked Inventory data center
 
 
 class OfferText(BaseModel):
@@ -151,6 +170,27 @@ def render_text(offers: list[AvailabilityOffer], rates: dict[str, list[RateTier]
     return "\n\n".join(blocks)
 
 
+def format_address(dc: Datacenter) -> str | None:
+    """"Street, City, State, Postal code, Country" from the data center's own fields."""
+    parts = [dc.address_line, dc.city, dc.state, dc.postal_code, dc.country]
+    return ", ".join(p for p in parts if p) or None
+
+
+class PriceRange(BaseModel):
+    min_price: Decimal | None = None
+    max_price: Decimal | None = None
+    lines: int = 0
+
+
+@router.get("/price-range", response_model=PriceRange)
+async def price_range(session: Session, _user: ReadUser, gpu_model: str):
+    """The price range per GPU-hour of the availability lines of a GPU model (maximum proposes the deal price)."""
+    from neocloud.domains.sales import pricing
+    lines = await pricing.lines_for(session, gpu_model)
+    lo, hi = pricing.range_of(lines)
+    return PriceRange(min_price=lo, max_price=hi, lines=len(lines))
+
+
 async def _get(session: AsyncSession, offer_id: str, *, editing: bool = False) -> AvailabilityOffer:
     o = await session.get(AvailabilityOffer, offer_id)
     if o is None:
@@ -162,12 +202,18 @@ async def _get(session: AsyncSession, offer_id: str, *, editing: bool = False) -
 
 async def _with_rates(session: AsyncSession, offers: list[AvailabilityOffer], user: CurrentUser | None = None) -> list[OfferRead]:
     cache: dict[str, list[RateCard]] = {}
+    ids = {o.datacenter_id for o in offers if o.datacenter_id}
+    dcs = {d.id: d for d in (await session.execute(select(Datacenter).where(Datacenter.id.in_(ids)))).scalars().all()} if ids else {}
     out = []
     for o in offers:
         key = ratecard.platform_key(o.gpu_model) or ""
         if key not in cache:
             cache[key] = await ratecard.rates_for(session, o.gpu_model)
         read = OfferRead.model_validate(o)
+        dc = dcs.get(o.datacenter_id) if o.datacenter_id else None
+        if dc is not None:
+            read.datacenter_name = dc.name
+            read.address = o.address or format_address(dc)
         if user is not None and not user.has_permission(Permission.SUPPLIER_READ):
             read.supplier = None  # the supplier is internal: sales sees GPUs, location, month and price only
         read.rates = [RateTier(term_months=r.term_months, upfront_pct=r.upfront_pct, price_per_gpu_hour=r.price_per_gpu_hour) for r in cache[key]]
@@ -201,6 +247,8 @@ async def offers_text(session: Session, _user: ReadUser):
 async def create_offer(payload: OfferCreate, session: Session, user: WriteUser):
     _check(payload.total_qty, payload.available_qty)
     _check_servers(payload.quantity_unit, payload.total_qty, payload.available_qty)
+    if payload.datacenter_id and await session.get(Datacenter, payload.datacenter_id) is None:
+        raise HTTPException(status_code=422, detail="Data center not found")
     o = AvailabilityOffer(**payload.model_dump(), created_by=user.subject, updated_by=user.subject)
     o.currency = o.currency.upper()
     session.add(o)
@@ -213,8 +261,10 @@ async def create_offer(payload: OfferCreate, session: Session, user: WriteUser):
 
 @router.patch("/{offer_id}", response_model=OfferRead)
 async def update_offer(offer_id: str, payload: OfferUpdate, session: Session, user: WriteUser):
-    o = await _get(session, offer_id, editing=True)
+    o = await _get(session, offer_id)
     changes = payload.model_dump(exclude_unset=True)
+    if o.deployment_id and set(changes) - _PRICING_FIELDS:
+        raise HTTPException(status_code=409, detail="This line is managed by a deployment: change quantities and dates in Supply Chain > Deployments (prices, data center and address can be edited here)")
     for key in ("gpu_model", "site", "available_qty", "quantity_unit", "currency"):
         if key in changes and changes[key] is None:
             raise HTTPException(status_code=422, detail=f"{key} cannot be empty")
@@ -222,6 +272,11 @@ async def update_offer(offer_id: str, payload: OfferUpdate, session: Session, us
         setattr(o, k, v.upper() if k == "currency" and v else v)
     _check(o.total_qty, o.available_qty)
     _check_servers(o.quantity_unit, o.total_qty, o.available_qty)
+    if (o.min_price_per_gpu_hour is not None and o.max_price_per_gpu_hour is not None
+            and o.min_price_per_gpu_hour > o.max_price_per_gpu_hour):
+        raise HTTPException(status_code=422, detail="The minimum price cannot be above the maximum")
+    if o.datacenter_id and await session.get(Datacenter, o.datacenter_id) is None:
+        raise HTTPException(status_code=422, detail="Data center not found")
     o.updated_by = user.subject
     await session.flush()
     await record_audit(session, action="update", entity_type=ENTITY, entity_id=o.id, actor=user.subject,

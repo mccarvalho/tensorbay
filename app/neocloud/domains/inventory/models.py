@@ -59,6 +59,11 @@ class Datacenter(Base, UUIDMixin, AuditMixin):
     )
     code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    address_line: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    state: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    postal_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
     region: Mapped["Region"] = relationship(back_populates="datacenters")
     clusters: Mapped[list["Cluster"]] = relationship(

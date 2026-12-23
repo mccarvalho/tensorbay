@@ -7,6 +7,7 @@ import { api } from '../api';
 import { useToast, errMessage } from '../components/toast';
 import OpportunityFormModal, { type Opportunity } from '../components/OpportunityFormModal';
 import { hasPermission } from '../permissions';
+import { usePeople, PAYMENT_LABEL } from '../people';
 import AvailabilityLinePicker from '../components/AvailabilityLinePicker';
 import AvailabilitySummary from '../components/AvailabilitySummary';
 import PipelineBoard, { type InventoryLane } from './PipelineBoard';
@@ -181,6 +182,7 @@ export default function Sales() {
     },
   });
   // Signing takes the deal's GPUs out of the availability list: ask which line first.
+  const { name: personName } = usePeople();
   const [commitFor, setCommitFor] = useState<{ opp: Opportunity; stage: SalesStage } | null>(null);
   const [commitLine, setCommitLine] = useState<string | null>(null);
 
@@ -264,6 +266,11 @@ export default function Sales() {
     { key: 'expected_mrr', header: 'Expected MRR', render: (o) => <span className="font-semibold text-cyan">{money(o.expected_mrr)}</span> },
     { key: 'probability', header: 'Prob.', render: (o) => `${o.probability}%` },
     { key: 'sales_stage', header: 'Stage', render: (o) => <Badge tone={STAGE_TONE[o.sales_stage] ?? 'neutral'}>{STAGE_LABEL[o.sales_stage] ?? o.sales_stage}</Badge> },
+    { key: 'payment_status', header: 'Payment', render: (o) => (o.payment_status && o.payment_status !== 'UNPAID'
+      ? <Badge tone={o.payment_status === 'PAID' ? 'success' : 'warning'}>{PAYMENT_LABEL[o.payment_status]}</Badge> : <span className="text-xs text-grape-soft">Unpaid</span>) },
+    { key: 'people', header: 'AE / AM / Referral', render: (o) => (
+      <div className="flex flex-col text-xs"><span className="text-white">AE {personName(o.ae_id)} · AM {personName(o.am_id)}</span>
+        {o.referral_id && <span className="text-grape-soft">Referral {personName(o.referral_id)}</span>}</div>) },
     {
       key: 'account_owner',
       header: 'Owner',

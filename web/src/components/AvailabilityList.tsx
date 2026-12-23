@@ -13,6 +13,7 @@ export interface Offer {
   id: string; gpu_model: string; cooling: 'AIR' | 'LIQUID' | null; quantity_unit: 'GPUS' | 'RACKS'; site: string; supplier: string | null;
   available_from: string | null; total_qty: number | null; available_qty: number;
   price_per_gpu_hour: string | null; currency: string; notes: string | null; deployment_id?: string | null;
+  min_price_per_gpu_hour?: string | null; max_price_per_gpu_hour?: string | null; datacenter_id?: string | null; datacenter_name?: string | null; address?: string | null;
   rates: Array<{ term_months: number; upfront_pct: string | number; price_per_gpu_hour: string | number }>;
 }
 
@@ -59,13 +60,25 @@ export default function AvailabilityList() {
   const cols: Array<Column<Offer>> = [
     { key: 'w', header: 'Available from', render: (o) => <span className={o.available_from ? '' : 'text-emerald-300'}>{when(o.available_from)}</span> },
     { key: 'm', header: 'GPU model', render: (o) => <span className="font-medium text-white">{model(o)}</span> },
-    { key: 's', header: 'Site', render: (o) => o.site },
+    { key: 's', header: 'Site', render: (o) => (
+      <div className="flex flex-col"><span>{o.site}</span>
+        {(o.datacenter_name || o.address) && <span className="text-xs text-grape-soft" data-testid="line-address">{[o.datacenter_name, o.address].filter(Boolean).join(' · ')}</span>}</div>) },
     ...(hasPermission('supplier.read') ? [{ key: 'sup', header: 'Supplier', render: (o: Offer) => o.supplier ?? <span className="text-grape-soft">—</span> } as Column<Offer>] : []),
     { key: 't', header: 'Total', className: 'text-right', render: (o) => (o.total_qty != null ? `${n(o.total_qty)} ${unit(o)}` : '—') },
     { key: 'a', header: 'Available now', className: 'text-right', render: (o) => <span className="font-semibold text-cyan">{n(o.available_qty)} {unit(o)}</span> },
-    { key: 'p', header: 'Price / GPU-hour', className: 'text-right', render: (o) => priceText(o) ?? <span className="text-grape-soft">on request</span> },
+    { key: 'p', header: 'Price / GPU-hour', className: 'text-right', render: (o) => (
+      <div className="flex flex-col items-end">
+        <span>{priceText(o) ?? <span className="text-grape-soft">on request</span>}</span>
+        {(o.min_price_per_gpu_hour != null || o.max_price_per_gpu_hour != null) && (
+          <span className="text-xs text-grape-soft" data-testid="line-range">
+            {o.min_price_per_gpu_hour != null ? `min ${Number(o.min_price_per_gpu_hour).toFixed(2)}` : ''}{o.min_price_per_gpu_hour != null && o.max_price_per_gpu_hour != null ? ' · ' : ''}{o.max_price_per_gpu_hour != null ? `max ${Number(o.max_price_per_gpu_hour).toFixed(2)}` : ''}
+          </span>)}
+      </div>) },
     ...(canWrite ? [{ key: 'x', header: '', className: 'text-right', render: (o: Offer) => o.deployment_id ? (
-      <Link to={`/deployments/${o.deployment_id}`} className="btn-ghost px-2.5 py-1 text-xs" title="This line follows a deployment">Deployment</Link>
+      <span className="flex justify-end gap-2">
+        <button type="button" className="btn-ghost px-2.5 py-1 text-xs" title="Prices and address" onClick={() => setEditing(o)}>Prices</button>
+        <Link to={`/deployments/${o.deployment_id}`} className="btn-ghost px-2.5 py-1 text-xs" title="This line follows a deployment">Deployment</Link>
+      </span>
     ) : (
       <span className="flex justify-end gap-2">
         <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={() => setEditing(o)}>Edit</button>
@@ -102,7 +115,11 @@ function OfferModal({ offer, onClose, onSaved }: { offer: Offer | null; onClose:
     site: offer?.site ?? '', supplier: offer?.supplier ?? '', month: offer?.available_from?.slice(0, 7) ?? '',
     total_qty: offer?.total_qty != null ? String(offer.total_qty) : '', available_qty: offer ? String(offer.available_qty) : '',
     price: offer?.price_per_gpu_hour != null ? String(Number(offer.price_per_gpu_hour)) : '', notes: offer?.notes ?? '',
+    min_price: offer?.min_price_per_gpu_hour != null ? String(Number(offer.min_price_per_gpu_hour)) : '',
+    max_price: offer?.max_price_per_gpu_hour != null ? String(Number(offer.max_price_per_gpu_hour)) : '',
+    datacenter_id: offer?.datacenter_id ?? '', address: offer?.address ?? '',
   });
+  const dcs = useQuery({ queryKey: ['datacenters', 'lite'], queryFn: () => api.get<Array<{ id: string; name: string; code: string }>>('/v1/inventory/datacenters?limit=200'), enabled: hasPermission('inventory.read') });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const save = useMutation({
     mutationFn: () => {
@@ -110,8 +127,14 @@ function OfferModal({ offer, onClose, onSaved }: { offer: Offer | null; onClose:
         gpu_model: f.gpu_model.trim(), cooling: f.cooling || null, quantity_unit: f.quantity_unit, site: f.site.trim(), supplier: f.supplier.trim() || null,
         available_from: f.month ? `${f.month}-01` : null, total_qty: f.total_qty === '' ? null : Number(f.total_qty),
         available_qty: Number(f.available_qty), price_per_gpu_hour: f.price === '' ? null : f.price, notes: f.notes.trim() || null,
+        min_price_per_gpu_hour: f.min_price === '' ? null : f.min_price, max_price_per_gpu_hour: f.max_price === '' ? null : f.max_price,
+        datacenter_id: f.datacenter_id || null, address: f.address.trim() || null,
       };
-      return offer ? api.patch<Offer>(`/v1/capacity/availability/${offer.id}`, body) : api.post<Offer>('/v1/capacity/availability', body);
+      // A line a deployment manages: only the price range, data center and address are edited here.
+      const managed = offer?.deployment_id ? {
+        price_per_gpu_hour: body.price_per_gpu_hour, min_price_per_gpu_hour: body.min_price_per_gpu_hour, max_price_per_gpu_hour: body.max_price_per_gpu_hour,
+        datacenter_id: body.datacenter_id, address: body.address } : body;
+      return offer ? api.patch<Offer>(`/v1/capacity/availability/${offer.id}`, managed) : api.post<Offer>('/v1/capacity/availability', body);
     },
     onSuccess: () => { toast.success('Availability saved'); onSaved(); },
     onError: (e) => toast.error(errMessage(e, 'Could not save')),
@@ -141,6 +164,19 @@ function OfferModal({ offer, onClose, onSaved }: { offer: Offer | null; onClose:
           <div><label className="label" htmlFor="av_price">Price override per GPU-hour (US$)</label>
             <input id="av_price" className="input" type="number" min={0} step="0.0001" value={f.price} onChange={set('price')} />
             <span className="text-xs text-grape-soft">Blank: the rate card price applies</span></div>
+          <div><label className="label" htmlFor="av_min">Minimum price per GPU-hour (US$)</label>
+            <input id="av_min" className="input" type="number" min={0} step="0.0001" value={f.min_price} onChange={set('min_price')} />
+            <span className="text-xs text-grape-soft">A deal below it needs an administrator</span></div>
+          <div><label className="label" htmlFor="av_max">Maximum price per GPU-hour (US$)</label>
+            <input id="av_max" className="input" type="number" min={0} step="0.0001" value={f.max_price} onChange={set('max_price')} />
+            <span className="text-xs text-grape-soft">Proposed as the price of a new deal</span></div>
+          {(dcs.data ?? []).length > 0 && (
+            <div><label className="label" htmlFor="av_dc">Data center (Inventory)</label>
+              <select id="av_dc" className="input" value={f.datacenter_id} onChange={set('datacenter_id')}>
+                <option value="">—</option>{(dcs.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div>
+          )}
+          <div className="sm:col-span-3"><label className="label" htmlFor="av_addr">Address</label>
+            <input id="av_addr" className="input" value={f.address} onChange={set('address')} placeholder={f.datacenter_id ? 'Blank: the data center address is used' : 'Street, number, city, state, postal code, country'} /></div>
           <div><label className="label" htmlFor="av_total">Total</label>
             <input id="av_total" className="input" type="number" min={0} step={f.quantity_unit === 'GPUS' ? 8 : 1} value={f.total_qty} onChange={set('total_qty')} /></div>
           <div><label className="label" htmlFor="av_avail">Available at the moment</label>

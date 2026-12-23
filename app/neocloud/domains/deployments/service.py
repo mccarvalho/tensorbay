@@ -170,6 +170,8 @@ async def sync_availability(session: AsyncSession, dep: Deployment, ms: list[Dep
         available_from=None if dep.phase == DeploymentPhase.READY else dep.commercial_release_date.replace(day=1),
         notes=f"Managed by deployment {dep.code}",
     )
+    if dep.datacenter_id:
+        values["datacenter_id"] = dep.datacenter_id
     if offer is None:
         session.add(AvailabilityOffer(deployment_id=dep.id, **values))
     else:

@@ -118,6 +118,16 @@ class LeadUpdate(BaseModel):
     assigned_rep_id: str | None = None
     notes: str | None = None
     needs_review: bool | None = None
+    # Contact and request details (corrections after a call or an email).
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    email: EmailStr | None = None
+    company: str | None = Field(default=None, max_length=255)
+    sku_of_interest: str | None = Field(default=None, max_length=255)
+    gpu_count: int | None = Field(default=None, gt=0, le=10_000_000)
+    pricing_model_or_term: str | None = Field(default=None, max_length=255)
+    region: str | None = Field(default=None, max_length=255)
+    country: str | None = Field(default=None, max_length=128)
+    message: str | None = Field(default=None, max_length=5000)
 
 
 class LeadDisqualify(BaseModel):

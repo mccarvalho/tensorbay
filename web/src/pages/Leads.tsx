@@ -328,6 +328,47 @@ function NewLeadModal({
   );
 }
 
+function EditLeadModal({ lead, onClose, onSaved }: { lead: Lead; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [form, setForm] = useState({
+    name: lead.name, email: lead.email, company: lead.company ?? '', region: lead.region ?? '', country: lead.country ?? '',
+    sku_of_interest: lead.sku_of_interest ?? '', gpu_count: lead.gpu_count != null ? String(lead.gpu_count) : '',
+    pricing_model_or_term: lead.pricing_model_or_term ?? '', message: lead.message ?? '',
+  });
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
+  const orNull = (v: string) => (v.trim() ? v.trim() : null);
+  const save = useMutation({
+    mutationFn: () => api.patch<Lead>(`/v1/leads/${lead.id}`, {
+      name: form.name.trim(), email: form.email.trim(), company: orNull(form.company), region: orNull(form.region), country: orNull(form.country),
+      sku_of_interest: orNull(form.sku_of_interest), gpu_count: form.gpu_count ? Number(form.gpu_count) : null,
+      pricing_model_or_term: orNull(form.pricing_model_or_term), message: orNull(form.message),
+    }),
+    onSuccess: () => { toast.success('Lead saved'); onSaved(); },
+    onError: (e) => toast.error(errMessage(e, 'Could not save the lead')),
+  });
+  return (
+    <Modal open onClose={onClose} title={`Edit lead · ${lead.name}`}>
+      <form className="flex flex-col gap-4" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }}>
+        <div className="grid grid-cols-2 gap-4">
+          <div><label className="label" htmlFor="el_name">Name *</label><input id="el_name" className="input" required maxLength={255} value={form.name} onChange={set('name')} /></div>
+          <div><label className="label" htmlFor="el_email">Email *</label><input id="el_email" className="input" type="email" required value={form.email} onChange={set('email')} /></div>
+          <div><label className="label" htmlFor="el_company">Company</label><input id="el_company" className="input" maxLength={255} value={form.company} onChange={set('company')} /></div>
+          <div><label className="label" htmlFor="el_region">Region</label><input id="el_region" className="input" value={form.region} onChange={set('region')} /></div>
+          <div><label className="label" htmlFor="el_country">Country</label><input id="el_country" className="input" value={form.country} onChange={set('country')} /></div>
+          <div><label className="label" htmlFor="el_sku">SKU of interest</label><input id="el_sku" className="input" value={form.sku_of_interest} onChange={set('sku_of_interest')} /></div>
+          <div><label className="label" htmlFor="el_gpus">GPU count</label><input id="el_gpus" className="input" type="number" min="1" value={form.gpu_count} onChange={set('gpu_count')} /></div>
+          <div><label className="label" htmlFor="el_term">Pricing model / term</label><input id="el_term" className="input" maxLength={255} value={form.pricing_model_or_term} onChange={set('pricing_model_or_term')} /></div>
+          <div className="col-span-2"><label className="label" htmlFor="el_msg">Message</label><textarea id="el_msg" className="input" rows={3} maxLength={5000} value={form.message} onChange={set('message')} /></div>
+        </div>
+        <div className="mt-2 flex justify-end gap-3">
+          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn-primary" data-testid="lead-edit-save" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 function LeadModal({
   lead, repName, ams, canWrite, manager, onClose, onChanged,
 }: {
@@ -338,6 +379,7 @@ function LeadModal({
   const navigate = useNavigate();
   const [notes, setNotes] = useState(lead.notes ?? '');
   const [converting, setConverting] = useState(false);
+  const [editing, setEditing] = useState(false);
   // Customer the "new opportunity" form is open for (set once the lead is a customer).
   const [oppForCustomer, setOppForCustomer] = useState<string | null>(null);
   // True when the customer was just created from this lead: go to it once the form closes.
@@ -363,6 +405,15 @@ function LeadModal({
     onSuccess: () => { onChanged(); toast.success('Lead disqualified'); },
     onError: (e) => toast.error(errMessage(e, 'Could not disqualify lead')),
   });
+
+  const remove = useMutation({
+    mutationFn: () => api.del(`/v1/leads/${lead.id}`),
+    onSuccess: () => { toast.success('Lead deleted'); onChanged(); onClose(); },
+    onError: (e) => toast.error(errMessage(e, 'Could not delete the lead')),
+  });
+  function doDelete() {
+    if (confirm(`Delete the lead ${lead.name}? Emails kept on it that came from the Email tab go back to the queue; the others are removed. This cannot be undone.`)) remove.mutate();
+  }
 
   function doDisqualify() {
     const reason = prompt('Reason for disqualifying this lead:');
@@ -437,6 +488,8 @@ function LeadModal({
               </div>
               <div className="flex flex-wrap justify-between gap-2 border-t border-white/5 pt-4">
                 <div className="flex flex-wrap gap-2">
+                  <button type="button" className="btn-ghost" data-testid="lead-edit" onClick={() => setEditing(true)}>Edit</button>
+                  <button type="button" className="btn-ghost text-flamingo" data-testid="lead-delete" disabled={remove.isPending} onClick={doDelete}>Delete</button>
                   {lead.status === 'DISQUALIFIED' && (
                     <button type="button" className="btn-ghost" onClick={() => patch.mutate({ status: 'NEW' })}>Reopen</button>
                   )}
@@ -463,6 +516,7 @@ function LeadModal({
         </div>
       </Modal>
 
+      {editing && <EditLeadModal lead={lead} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); onChanged(); }} />}
       {converting && (
         <ConvertModal
           lead={lead}

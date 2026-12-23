@@ -72,6 +72,7 @@ ACTIVE_STAGES: tuple[SalesStage, ...] = MACRO_STAGES[5][2]
 # Still being worked: everything except active contracts, on hold and lost.
 # Commercial rules: GPUs are sold in whole 8-GPU servers, and an order has a minimum size (32 servers).
 # Below it a deal is saved but waits for an administrator before it can go past the proposal.
+HOURS_PER_MONTH = 730
 GPUS_PER_SERVER = 8
 MIN_ORDER_SERVERS = 32
 MIN_ORDER_GPUS = GPUS_PER_SERVER * MIN_ORDER_SERVERS
@@ -145,6 +146,19 @@ class Opportunity(Base, UUIDMixin, AuditMixin, TenantMixin):
     # while it is signed or later. Set at SIGNED, released if the deal goes back, is lost or deleted.
     availability_offer_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     committed_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # People credited on the deal (SalesRep ids: AE, AM and the referral partner, a FINDER).
+    ae_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    am_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    referral_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    # Price per GPU-hour; when set, expected_mrr = GPUs x price x 730 h. Below the availability floor it waits
+    # for an administrator (price_status PENDING), like an order under the minimum.
+    price_per_gpu_hour: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
+    price_status: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    price_approved_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # What the customer has paid so far, whatever the stage (a deal can be paid before it is deployed).
+    payment_status: Mapped[str] = mapped_column(String(8), nullable=False, default="UNPAID", server_default="UNPAID")
+    paid_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    paid_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     upfront_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     payment_structure: Mapped[str | None] = mapped_column(String(1), nullable=True)
     first_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)

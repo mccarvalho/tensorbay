@@ -454,8 +454,9 @@ def fill_referral(template: bytes, partner: dict[str, Any], today: str, code: st
         pairs.append(("Date: ____ / ____ / ______", f"Date: {d}"))
     pairs.append(("TB-PARTNER-______-______", f"TB-PARTNER-{code}-{today[:4]}{today[5:7]}"))
     render.replace_everywhere(doc, pairs)
-    sign = next((t for t in doc.tables if t.rows and "For and on behalf of TENSORBAY" in t.rows[0].cells[0].text), None)
-    if sign is not None and len(sign.rows[0].cells) > 1:
+    sign = next((t for t in doc.tables if t.rows and "TENSORBAY TECHNOLOGY" in t.rows[0].cells[0].text.upper()
+                 and len(t.rows[0].cells) > 1), None)
+    if sign is not None:
         cell = sign.rows[0].cells[1]
         for label, key in (("Name:", "signatory_name"), ("Title:", "signatory_title"), ("Email:", "signatory_email")):
             if partner.get(key):

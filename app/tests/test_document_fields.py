@@ -101,8 +101,8 @@ def test_referral_agreement_is_filled_from_the_partner_card():
     d.add_paragraph('by TensorBay and [Partner legal name], a [company form] organized under the laws of [jurisdiction], registration number [●], '
                     'with its registered office at [address], represented by [name], [title] ("Partner").')
     t = d.add_table(rows=1, cols=2)
-    t.rows[0].cells[0].text = "For and on behalf of TENSORBAY TECHNOLOGY, LLC Name: Bruno"
-    t.rows[0].cells[1].text = "For and on behalf of [PARTNER LEGAL NAME]\nSignature: ______\nName: ________\nTitle: ________\nEmail: ________"
+    t.rows[0].cells[0].text = "For and on behalf of\nTENSORBAY TECHNOLOGY, LLC\nName: Bruno"   # the real form breaks the line after "of"
+    t.rows[0].cells[1].text = "For and on behalf of\n[PARTNER LEGAL NAME]\nSignature:  ______\nName:  ________\nTitle:  ________\nEmail:  ________"
     buf = io.BytesIO()
     d.save(buf)
     partner = {"legal_name": "Finder Ltda", "company_form": "limited company", "jurisdiction": "Brazil", "registration_number": "12.345",

@@ -30,5 +30,7 @@ test('payment step pays its cost line; inventory tab and drive button are there'
   await expect(page.getByTestId('handover')).toContainText('16 GPUs');
   await expect(page.getByTestId('drive-folders')).toBeVisible();
   await page.screenshot({ path: '/tmp/dep_flows.png', fullPage: true });
+  // Deployments cannot be deleted: cancelling takes it off the availability list.
+  await api.patch(`${BASE}/v1/deployments/${dep.id}`, { headers: auth, data: { cancelled: true } });
   await api.dispose();
 });

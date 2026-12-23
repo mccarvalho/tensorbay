@@ -1,10 +1,12 @@
 # NeoCloud — Status
 
-_Last updated: 2026-12-01_
+_Last updated: 2026-12-16_
 
-## Current state (2026-12-01)
+## Current state (2026-12-16)
 
-Both environments run the same release: API image `f8c7d82`, Alembic head `f4a5b6c7d8e9`.
+**Prod** runs API image `f8c7d82`, Alembic head `f4a5b6c7d8e9`.
+**Dev is ahead** with the Supply Chain work (last commit `0b2181f`, Alembic head `c7d8e9f0a1b2`). Nothing of it is in prod yet:
+it waits for the user's "pode subir".
 
 | | Dev | Prod |
 |---|---|---|
@@ -59,6 +61,38 @@ Rule: everything goes to dev first; prod only after explicit approval.
 **UI**
 - Modals render in a portal (always above the header), have an opaque background and close only with X / Cancel / Esc.
 
+### Supply Chain: deployments (dev only, waiting for approval to go to prod)
+
+Tracks the GPUs TensorBay buys, from the energy / data center contract to the first token. Role `SUPPLY_CHAIN`
+(Cognito group, `infra/terraform/modules/identity`). Commercial roles see only the availability list (GPUs, site, month).
+- **Deployments** (`app/neocloud/domains/deployments/`, `/v1/deployments`, web `/deployments`): one per purchase
+  (`DEP-001` = B300 Air, 64 servers, Brazil #1: Supermicro / Positivo / Bull / Ascenty). Parties, a checklist of
+  milestones templated per type with the contract clause of each step (Positivo and Ascenty contracts), costs, purchase
+  orders, updates. Phase and health are derived; the 6 to 13 month delivery window starts at the last of order
+  confirmation, installment 1 paid and homologation.
+- **Permissions**: `deployment.read`, `deployment.write`, `supply.cost.read` (costs: Supply Chain, Finance, admins only;
+  Finance also writes). Supplier, purchase prices and carrier/tracking are masked server-side for other roles.
+- **Availability link**: a deployment with a commercial release date owns one availability line (managed, read-only
+  by hand; 409 on manual edit). RFS done = available now; cancelled or no date = line removed (blocked while signed deals hold it).
+- **Signing takes the GPUs** (`domains/sales/commitment.py`): from SIGNED on a deal holds its GPUs; the stage move asks for the
+  availability line (suggestion by GPU model), is blocked (409) if the line lacks capacity, and the units come back if the
+  deal goes before SIGNED, is LOST or deleted. ON_HOLD keeps them.
+- **Inventory handover** (deployment tab Inventory, `POST /v1/deployments/{id}/handover`): CSV `server_serial,gpu_serial[,rack]`
+  creates Datacenter > Cluster `CL-DEP-xxx` > Racks > Servers > GPUs; GPUs held by signed deals are ALLOCATED, the rest AVAILABLE.
+  Purchase costs are never copied. One handover per deployment (409 after).
+- **Payments**: marking "Installment 1/2 paid" pays the linked cost line and the reverse; PTAX helper in the cost form.
+  Lot shipment data (carrier, tracking, shipped, received at the DC) closes Delivered in Manaus / Shipped / Received at DC.
+- **Drive**: `POST /v1/deployments/{id}/drive-folder` finds or creates `Supply Chain/<code name>/{General, <party>...}`.
+- **Hidden by default** (flag `VITE_SHOW_LEGACY=1` restores): Reservations, Catalog & Pricing, Contracts, Capacity > Incoming.
+  Nav is grouped Commercial / Supply Chain / Operations / Admin; Procurement and Pricing (rate card) have their own pages.
+- Migrations: `a5b6c7d8e9f0` (deployments), `b6c7d8e9f0a1` (deal availability line + held units), `c7d8e9f0a1b2` (lot shipment).
+
+**To take it to prod** (after approval), in this order: (1) `terraform apply -target=module.identity.aws_cognito_user_group.rbac`
+with `backend-prod.hcl` / `envs/prod.tfvars`; (2) copy the dev image to prod ECR and run the 3 migrations; (3) force a new
+deployment; (4) build and sync the prod web; (5) load DEP-001 and the Positivo order (`POST /v1/deployments`,
+`POST /v1/capacity/orders` with `deployment_id`) and set the Positivo supplier tier to ASSEMBLER; (6) remove the
+"Prod E2E Oracle" test supplier only with the user's OK.
+
 ### Deploying (what was done for each release)
 1. Push `main` → CD builds the dev API image (tag = full commit SHA) and deploys dev web.
 2. Dev migration: one-off ECS `run-task` with command `alembic upgrade head` and `EMAIL_SYNC_ENABLED=false`.
@@ -69,6 +103,11 @@ Rule: everything goes to dev first; prod only after explicit approval.
    CloudFront invalidation on `E2EWEX6G3O7NMX`.
 
 ### Open items
+- Bull scope and cost (proposal pending) and the Ascenty Service Request (contracted kW, monthly fee, setup fee) are not available.
+- Legal entities: Positivo bills TensorBay Tecnologia Ltda (Manaus); the Ascenty MSA is with TensorBay Technology LLC.
+- "Ascenty B300 512 GPUs May 2027" in the availability list looks early against the 6 to 13 month delivery window.
+- Dev still has the `[TEST]` deployment DEP-002 (cancelled) and its `TST...` inventory rows; no delete for deployments yet.
+- Not built on purpose: e-mail alerts, Gantt, cloud-provider flow beyond its short checklist.
 - Lead attribution: leads carry only a channel (`source`); no UTM / campaign is captured yet.
 - Foxgaroo opportunity MRR in prod (~US$ 67 per GPU-hour) looks wrong.
 - Claude on Bedrock blocked by the Marketplace payment instrument; Nova 2 Lite is used meanwhile.

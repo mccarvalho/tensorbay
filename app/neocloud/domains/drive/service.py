@@ -44,6 +44,7 @@ class DriveApi(Protocol):
     async def find_child_folder(self, parent_id: str, name: str) -> DriveItem | None: ...
     async def create_folder(self, parent_id: str, name: str) -> DriveItem: ...
     async def upload(self, parent_id: str, name: str, content: bytes, mime: str) -> DriveItem: ...
+    async def update(self, file_id: str, content: bytes, mime: str) -> DriveItem: ...
     async def find_file(self, parent_id: str, name: str) -> DriveItem | None: ...
 
 
@@ -127,6 +128,18 @@ class GoogleDrive:
             fields="id,name,webViewLink", supportsAllDrives=True,
         ).execute()
         return self._item(f)
+
+    def _update(self, file_id: str, content: bytes, mime: str) -> DriveItem:
+        from googleapiclient.http import MediaInMemoryUpload
+
+        media = MediaInMemoryUpload(content, mimetype=mime, resumable=False)
+        f = self._svc().files().update(
+            fileId=file_id, media_body=media, fields="id,name,webViewLink", supportsAllDrives=True,
+        ).execute()
+        return self._item(f)
+
+    async def update(self, file_id: str, content: bytes, mime: str) -> DriveItem:
+        return await asyncio.to_thread(self._update, file_id, content, mime)
 
     async def get_folder(self, folder_id: str) -> DriveItem | None:
         return await asyncio.to_thread(self._get, folder_id)
@@ -269,9 +282,16 @@ def document_path(customer: str, deal: str | None, doc_type: str) -> list[str]:
 
 async def save_file(
     session: AsyncSession, drive: DriveApi, conn: DriveConnection, parts: list[str],
-    filename: str, content: bytes, mime: str, actor: str,
+    filename: str, content: bytes, mime: str, actor: str, replace: bool = False,
 ) -> DriveItem:
+    """File ``filename`` under ``parts``. With ``replace``, a file of that name already there gets the
+    new content (a re-saved, edited document) instead of a second copy."""
     if not conn.root_folder_id:
         raise DriveError("Choose the root folder for documents first.")
     folder = await ensure_path(session, drive, conn.root_folder_id, parts, actor)
-    return await drive.upload(folder, safe_name(filename, 200), content, mime)
+    name = safe_name(filename, 200)
+    if replace:
+        existing = await drive.find_file(folder, name)
+        if existing is not None:
+            return await drive.update(existing.id, content, mime)
+    return await drive.upload(folder, name, content, mime)

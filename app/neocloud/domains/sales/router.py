@@ -197,7 +197,7 @@ async def referral_agreement_to_drive(
     try:
         data, name = _referral_docx(rep)
         item = await drive_service.save_file(session, drive, conn, ["Referrals", rep.legal_name or rep.name], name, data,
-                                             generator.DOCX_MIME, user.subject)
+                                             generator.DOCX_MIME, user.subject, replace=True)
     except kb.KbMissing as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     except drive_service.DriveError as exc:

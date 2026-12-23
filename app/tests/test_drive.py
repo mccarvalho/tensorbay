@@ -67,6 +67,11 @@ class FakeDrive:
                 return DriveItem(k, name, None)
         return None
 
+    async def update(self, file_id, content, mime):
+        it = self.items[file_id]
+        self.uploads.append((it["parent"], it["name"], content))
+        return DriveItem(file_id, it["name"], f"https://drive.google.com/file/d/{file_id}/view")
+
     async def upload(self, parent_id, name, content, mime):
         fid = self._id()
         self.items[fid] = {"name": name, "parent": parent_id, "folder": False, "write": True}
@@ -303,3 +308,17 @@ async def test_deployment_folders_are_created_once_per_party(client, env) -> Non
     assert [f["url"] for f in again] == [f["url"] for f in first]  # no duplicates on a second click
     paths = {fake.path_of(u["url"].rsplit("/", 1)[1]) for u in first}
     assert f"CRM TensorBay/Supply Chain/{dep['code']} {dep['name']}/Positivo" in paths
+
+
+async def test_resaved_file_replaces_the_one_in_the_partner_folder(session, env) -> None:
+    from types import SimpleNamespace
+
+    from neocloud.domains.drive import service as ds
+
+    fake = FakeDrive()
+    conn = SimpleNamespace(root_folder_id="ROOTFOLDER123")
+    a = await ds.save_file(session, fake, conn, ["Referrals", "Acme"], "a.docx", b"v1", "x", "t", replace=True)
+    b = await ds.save_file(session, fake, conn, ["Referrals", "Acme"], "a.docx", b"v2", "x", "t", replace=True)
+    assert a.id == b.id
+    assert [k for k, v in fake.items.items() if not v["folder"]] == [a.id]
+    assert fake.uploads[-1][2] == b"v2"

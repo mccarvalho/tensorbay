@@ -73,6 +73,15 @@ class SalesRep(Base, UUIDMixin, AuditMixin):
         Boolean, nullable=False, default=False, server_default=false()
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Referral partner (FINDER) details for the Commercial Partnership and Referral Agreement.
+    legal_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    company_form: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    jurisdiction: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    registration_number: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    registered_address: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    signatory_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    signatory_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    signatory_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
 
 
 class CommissionPlan(Base, UUIDMixin, AuditMixin):

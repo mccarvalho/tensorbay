@@ -147,6 +147,8 @@ class Opportunity(Base, UUIDMixin, AuditMixin, TenantMixin):
     availability_offer_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     committed_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # People credited on the deal (SalesRep ids: AE, AM and the referral partner, a FINDER).
+    # Date of the MSA (the signature): set when the deal reaches SIGNED, editable. Fills the contract documents.
+    msa_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     ae_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     am_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     referral_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)

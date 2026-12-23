@@ -5,6 +5,7 @@ recorded in the audit trail using the current user's subject as the actor.
 """
 
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -70,10 +71,162 @@ class PersonRead(BaseModel):
     status: str
 
 
-class ReferralCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=255)
+class ReferralFields(BaseModel):
+    """A referral partner (a finder). The legal details fill the Commercial Partnership and Referral Agreement."""
+
     email: str | None = Field(default=None, max_length=320)
     notes: str | None = Field(default=None, max_length=2000)
+    legal_name: str | None = Field(default=None, max_length=255)
+    company_form: str | None = Field(default=None, max_length=128)
+    jurisdiction: str | None = Field(default=None, max_length=255)
+    registration_number: str | None = Field(default=None, max_length=128)
+    registered_address: str | None = Field(default=None, max_length=1000)
+    signatory_name: str | None = Field(default=None, max_length=255)
+    signatory_title: str | None = Field(default=None, max_length=255)
+    signatory_email: str | None = Field(default=None, max_length=320)
+
+
+class ReferralCreate(ReferralFields):
+    name: str = Field(..., min_length=1, max_length=255)
+
+
+class ReferralUpdate(ReferralFields):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    status: Literal["ACTIVE", "INACTIVE"] | None = None
+
+
+class ReferralRead(ReferralFields):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    name: str
+    status: str
+    type: str = "FINDER"
+
+
+_REFERRAL_TEXT = ("email", "notes", "legal_name", "company_form", "jurisdiction", "registration_number", "registered_address",
+                  "signatory_name", "signatory_title", "signatory_email")
+
+
+async def _referral(session: AsyncSession, rep_id: str) -> SalesRep:
+    rep = await session.get(SalesRep, rep_id)
+    if rep is None or rep.type != RepType.FINDER:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Referral not found")
+    return rep
+
+
+@router.get("/referrals", response_model=list[ReferralRead])
+async def list_referrals(
+    session: AsyncSession = Depends(get_session),
+    _: CurrentUser = Depends(require_permission(Permission.CUSTOMER_READ)),
+) -> list[SalesRep]:
+    rows = await session.execute(select(SalesRep).where(SalesRep.type == RepType.FINDER).order_by(SalesRep.name))
+    return list(rows.scalars().all())
+
+
+@router.patch("/referrals/{rep_id}", response_model=ReferralRead)
+async def update_referral(
+    rep_id: str, payload: ReferralUpdate,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(require_permission(Permission.CUSTOMER_WRITE)),
+) -> SalesRep:
+    rep = await _referral(session, rep_id)
+    changes = payload.model_dump(exclude_unset=True)
+    for key, value in changes.items():
+        if key in ("name", "status") and value is None:
+            continue
+        setattr(rep, key, (value.strip() or None) if isinstance(value, str) and key in _REFERRAL_TEXT else value)
+    rep.updated_by = user.subject
+    await session.flush()
+    await record_audit(session, action="update", entity_type="SalesRep", entity_id=rep.id, actor=user.subject,
+                       new_value={k: v for k, v in changes.items() if k not in ("notes",)})
+    await session.refresh(rep)
+    return rep
+
+
+def _referral_partner(rep: SalesRep) -> dict[str, str | None]:
+    return {"legal_name": rep.legal_name or rep.name, "company_form": rep.company_form, "jurisdiction": rep.jurisdiction,
+            "registration_number": rep.registration_number, "registered_address": rep.registered_address,
+            "signatory_name": rep.signatory_name, "signatory_title": rep.signatory_title,
+            "signatory_email": rep.signatory_email or rep.email}
+
+
+def _referral_docx(rep: SalesRep) -> tuple[bytes, str]:
+    import re as _re
+    from neocloud.domains.documents import forms, kb
+
+    partner = _referral_partner(rep)
+    code = _re.sub(r"[^A-Z0-9]", "", (partner["legal_name"] or "PARTNER").upper())[:8] or "PARTNER"
+    data = forms.fill_referral(kb.get_kb().template("REFERRAL"), partner, date.today().isoformat(), code)
+    return data, f"TB-PARTNER-{code}-{date.today():%Y%m}.docx"
+
+
+@router.get("/referrals/{rep_id}/agreement")
+async def referral_agreement(
+    rep_id: str,
+    session: AsyncSession = Depends(get_session),
+    _: CurrentUser = Depends(require_permission(Permission.DOCUMENT_GENERATE)),
+):
+    """The Commercial Partnership and Referral Agreement (flat 3%) filled with the partner's legal details."""
+    from fastapi.responses import Response
+    from neocloud.domains.documents import generator, kb
+
+    rep = await _referral(session, rep_id)
+    try:
+        data, name = _referral_docx(rep)
+    except kb.KbMissing as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    return Response(content=data, media_type=generator.DOCX_MIME, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.post("/referrals/{rep_id}/agreement/drive")
+async def referral_agreement_to_drive(
+    rep_id: str,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(require_permission(Permission.DOCUMENT_GENERATE)),
+) -> dict:
+    """File the agreement in Google Drive under ``Referrals/<partner>/``."""
+    from neocloud.core.config import get_settings
+    from neocloud.domains.documents import generator, kb
+    from neocloud.domains.drive import service as drive_service
+
+    rep = await _referral(session, rep_id)
+    conn = await drive_service.get_connection(session)
+    drive = drive_service.make_drive(get_settings(), conn)
+    if conn is None or drive is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Google Drive is not connected. Connect it on the Documents page first.")
+    try:
+        data, name = _referral_docx(rep)
+        item = await drive_service.save_file(session, drive, conn, ["Referrals", rep.legal_name or rep.name], name, data,
+                                             generator.DOCX_MIME, user.subject)
+    except kb.KbMissing as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    except drive_service.DriveError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    return {"file_name": name, "drive_url": item.url}
+
+
+@router.post("/referrals", response_model=ReferralRead, status_code=status.HTTP_201_CREATED)
+async def create_referral(
+    payload: ReferralCreate,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(require_permission(Permission.CUSTOMER_WRITE)),
+) -> SalesRep:
+    """Register a referral partner (a finder). Payment details are added later in Economics."""
+    name = payload.name.strip()
+    dup = (await session.execute(select(SalesRep).where(
+        func.lower(SalesRep.name) == name.lower(), SalesRep.type == RepType.FINDER))).scalars().first()
+    if dup is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"A referral called {dup.name} already exists")
+    data = {k: ((v.strip() or None) if isinstance(v, str) else v) for k, v in payload.model_dump(exclude={"name"}).items()}
+    if data.get("email"):
+        data["email"] = data["email"].lower()
+    rep = SalesRep(name=name, type=RepType.FINDER, status=RepStatus.ACTIVE, created_by=user.subject, updated_by=user.subject, **data)
+    session.add(rep)
+    await session.flush()
+    await record_audit(session, action="create", entity_type="SalesRep", entity_id=rep.id, actor=user.subject,
+                       new_value={"type": "FINDER", "name": name})
+    await session.refresh(rep)
+    return rep
 
 
 @router.get("/people", response_model=list[PersonRead])
@@ -84,28 +237,6 @@ async def list_people(
     """AE, AM and referral partners to pick on a deal (no pay data)."""
     rows = await session.execute(select(SalesRep).where(SalesRep.status == RepStatus.ACTIVE).order_by(SalesRep.name))
     return list(rows.scalars().all())
-
-
-@router.post("/referrals", response_model=PersonRead, status_code=status.HTTP_201_CREATED)
-async def create_referral(
-    payload: ReferralCreate,
-    session: AsyncSession = Depends(get_session),
-    user: CurrentUser = Depends(require_permission(Permission.CUSTOMER_WRITE)),
-) -> SalesRep:
-    """Register a referral partner (a finder) from the deal form. Payment details are added later in Economics."""
-    name = payload.name.strip()
-    dup = (await session.execute(select(SalesRep).where(
-        func.lower(SalesRep.name) == name.lower(), SalesRep.type == RepType.FINDER))).scalars().first()
-    if dup is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"A referral called {dup.name} already exists")
-    rep = SalesRep(name=name, email=(payload.email or "").strip().lower() or None, type=RepType.FINDER,
-                   status=RepStatus.ACTIVE, notes=payload.notes, created_by=user.subject, updated_by=user.subject)
-    session.add(rep)
-    await session.flush()
-    await record_audit(session, action="create", entity_type="SalesRep", entity_id=rep.id, actor=user.subject,
-                       new_value={"type": "FINDER", "name": name})
-    await session.refresh(rep)
-    return rep
 
 
 @router.get("/opportunities", response_model=list[schemas.OpportunityRead])
@@ -342,6 +473,8 @@ async def update_opportunity(
     _apply_payment(obj)
     if "sales_stage" in changes:
         _check_stage_allowed(obj, changes["sales_stage"])
+    if obj.sales_stage in models.COMMITTED_STAGES and obj.msa_date is None:
+        obj.msa_date = date.today()  # the signature: fills the contract documents (editable)
     await commitment.sync(
         session, obj, quantity_changed=obj.quantity != old_quantity,
         offer_changed=obj.availability_offer_id != old_offer)

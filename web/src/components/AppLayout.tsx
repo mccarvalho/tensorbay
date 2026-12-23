@@ -28,6 +28,7 @@ const NAV: NavGroup[] = [
       { to: '/leads', label: 'Leads', perm: 'lead.read' },
       { to: '/email', label: 'Email', perm: 'customer.write' },
       { to: '/sales', label: 'Sales Pipeline' },
+      { to: '/referrals', label: 'Referrals', perm: 'customer.read' },
       { to: '/pricing', label: 'Pricing', perm: 'pricing.read' },
       { to: '/economics', label: 'Economics', perm: 'economics.read' },
       { to: '/catalog', label: 'Catalog & Pricing', legacy: true },

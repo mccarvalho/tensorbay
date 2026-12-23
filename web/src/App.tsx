@@ -24,6 +24,7 @@ import Admin from './pages/Admin';
 import Deployments from './pages/Deployments';
 import DeploymentDetail from './pages/DeploymentDetail';
 import Procurement from './pages/Procurement';
+import Referrals from './pages/Referrals';
 import Pricing from './pages/Pricing';
 import { config } from './config';
 import CustomerIntake from './pages/CustomerIntake';
@@ -58,6 +59,7 @@ export default function App(): ReactElement {
         <Route path="sales" element={<Sales />} />
         <Route path="opportunities/:id" element={<OpportunityDetail />} />
         <Route path="pricing" element={<Pricing />} />
+        <Route path="referrals" element={<Referrals />} />
         <Route path="catalog" element={legacy(<Catalog />)} />
         <Route path="contracts" element={legacy(<Contracts />)} />
         <Route path="contracts/:id" element={legacy(<ContractDetail />)} />

@@ -43,6 +43,7 @@ class OpportunityBase(BaseModel):
     account_owner: str | None = None
     account_owner_email: str | None = None
     account_owner_sub: str | None = None
+    msa_date: date | None = None
     ae_id: str | None = Field(default=None, max_length=36)
     am_id: str | None = Field(default=None, max_length=36)
     referral_id: str | None = Field(default=None, max_length=36)
@@ -91,6 +92,7 @@ class OpportunityUpdate(BaseModel):
     account_owner: str | None = None
     account_owner_email: str | None = None
     account_owner_sub: str | None = None
+    msa_date: date | None = None
     ae_id: str | None = Field(default=None, max_length=36)
     am_id: str | None = Field(default=None, max_length=36)
     referral_id: str | None = Field(default=None, max_length=36)

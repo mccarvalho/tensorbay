@@ -169,11 +169,22 @@ def _fill_schedule_a(doc, ctx: dict[str, Any], per_node_spec: str | None, notes:
     put("Connectivity", connectivity)
     if it.get("os_image_notes"):
         put("Operating environment", lambda x: f"{x}. Customer requirements: {_one_line(it['os_image_notes'])}")
-    region = opp.get("region") or it.get("region_preference")
-    put("Facility", lambda x: x.replace("Region (if agreed): __________", f"Region (if agreed): {region}") if region else x)
+    fac = ctx.get("facility") or {}
+    region = opp.get("region") or it.get("region_preference") or (fac.get("site") if fac else None)
+    site = ", ".join(x for x in (fac.get("name"), fac.get("address")) if x) if fac else ""
+
+    def facility(x: str) -> str:
+        if region or site:
+            text = f"Region (if agreed): {region}" if region else "Region (if agreed): __________"
+            if site:
+                text += f"; site: {site}"
+            x = x.replace("Region (if agreed): __________", text)
+        return x
+
+    put("Facility", facility)
 
     # V4: first and latest original delivery targets (they decide the upfront route, MSA 6.2).
-    first = _fmt_date(opp.get("first_delivery_date") or (it.get("preferred_start_date") if it else None))
+    first = _fmt_date(opp.get("first_delivery_date") or (it.get("preferred_start_date") if it else None) or (fac.get("available_from") if fac else None))
     latest = _fmt_date(opp.get("latest_delivery_date") or opp.get("first_delivery_date") or (it.get("preferred_start_date") if it else None))
 
     def targets(x: str) -> str:
@@ -194,9 +205,23 @@ def _fill_schedule_a(doc, ctx: dict[str, Any], per_node_spec: str | None, notes:
         put("Payment Structure", lambda x: _tick(x, structure))
     if opp.get("upfront_pct"):
         put("Upfront Payment", lambda x: x.replace("______%", f"{opp['upfront_pct']}%", 1).replace("US$ __________", f"US$ {opp['upfront_usd']}", 1))
-        put("Remaining payment schedule", lambda x: x.replace("US$ ______.", f"US$ {opp['balance_usd']}.", 1))
+        inst = opp.get("installments")
+
+        def schedule(x: str) -> str:
+            x = x.replace("US$ ______.", f"US$ {opp['balance_usd']}.", 1)
+            if inst:
+                x = x.replace("______ installments of US$ ______", f"{inst['count']} installments of US$ {inst['amount_usd']} [draft]", 1)
+                x = _tick(x, inst["unit"])
+            return x
+
+        put("Remaining payment schedule", schedule)
 
     def route(x: str) -> str:
+        eff, cutoff = _fmt_date(opp.get("order_effective_date")), _fmt_date(opp.get("cutoff_30_business_days"))
+        if eff:
+            x = x.replace("Order Effective Date: ______", f"Order Effective Date: {eff}", 1)
+        if cutoff:
+            x = x.replace("Cutoff (30th Business Day): ______", f"Cutoff (30th Business Day): {cutoff} [draft]", 1)
         if opp["escrow_required"]:
             x = _tick(x, "Escrow (after cutoff)")
             if opp.get("upfront_usd"):
@@ -206,7 +231,14 @@ def _fill_schedule_a(doc, ctx: dict[str, Any], per_node_spec: str | None, notes:
 
     put("Mandatory upfront route", route)
     put("Delivery plan", lambda x: _tick(x, "Single Cluster"))
-    put("Payment instructions", lambda x: x.replace("Order Form No. ______", f"Order Form No. {ref}"))
+    bank = ctx["tensorbay"]
+
+    def instructions(x: str) -> str:
+        if bank.get("bank_account"):
+            x = x.replace("Bank: ______ · Account: ______", f"Bank: {bank['bank']}, routing number {bank['bank_routing']} · Account: {bank['bank_account']}", 1)
+        return x.replace("Order Form No. ______", f"Order Form No. {ref}")
+
+    put("Payment instructions", instructions)
 
     tech = _person(it.get("technical_contact_name"), it.get("technical_contact_email"), it.get("technical_contact_phone")) \
         or _contact_line(ctx["contacts"], "TECHNICAL")
@@ -267,6 +299,10 @@ def fill_msa(template: bytes, ctx: dict[str, Any], per_node_spec: str | None, no
                              ("[name]", "signatory"), ("[title]", "title")):
         if party[key]:
             pairs.append((placeholder, str(party[key])))
+    msa = _fmt_date(ctx["opportunity"].get("msa_date"))
+    if msa:
+        pairs += [("Date: ____ / ____ / ______", f"Date: {msa}"),
+                  ("Master Services Agreement dated ____ / ____ / ______", f"Master Services Agreement dated {msa}")]
     # Longest blank first: "______" is a prefix of "__________".
     pairs += [("Order Form No. __________", f"Order Form No. {_of_ref(ctx)}"), ("Order Form No. ______", f"Order Form No. {_of_ref(ctx)}")]
     render.replace_everywhere(doc, pairs)
@@ -282,7 +318,8 @@ def fill_order_form(template: bytes, ctx: dict[str, Any], per_node_spec: str | N
     party = _party(ctx)
     name = party["name"] or "Customer"
     ref = _of_ref(ctx)
-    render.replace_everywhere(doc, [
+    msa = _fmt_date(ctx["opportunity"].get("msa_date"))
+    render.replace_everywhere(doc, ([("Master Services Agreement dated ____ / ____ / ______", f"Master Services Agreement dated {msa}")] if msa else []) + [
         ("Order Form No. __________", f"Order Form No. {ref}"),
         ("Order Form No. ______", f"Order Form No. {ref}"),
         ("TensorBay Technology, LLC and Customer.", f"TensorBay Technology, LLC and {name}."),
@@ -302,10 +339,17 @@ def fill_escrow(template: bytes, ctx: dict[str, Any], notes: str | None) -> byte
     ref = ctx["reference"].format(kind="ESC")
     of_ref = _of_ref(ctx)
     # Only the cover line: the same words recur, with a longer blank, in Appendix A.
+    msa_iso = opp.get("msa_date")
+    msa = _fmt_date(msa_iso)
     render.replace_everywhere(doc, [
         ("TB-ESC-____________  |  MSA date: ____________  |  Order Form No.: ____________",
-         f"{ref}  |  MSA date: ____________  |  Order Form No.: {of_ref}"),
+         f"{ref}  |  MSA date: {msa or '____________'}  |  Order Form No.: {of_ref}"),
     ])
+    # B.2: what the CRM knows about the payments (a draft the customer confirms).
+    pay = opp["payment"]
+    render.fill_blank(doc.paragraphs, "total Committed Value USD", opp["committed_value_usd"])
+    render.fill_blank(doc.paragraphs, "amount paid USD", pay["paid_usd"])
+    render.fill_blank(doc.paragraphs, "amount outstanding USD", pay["outstanding_usd"])
 
     appendix = next((t for t in doc.tables if t.rows and t.rows[0].cells[0].text.strip() == "Item"
                      and len(t.columns) == 2), None)
@@ -320,6 +364,8 @@ def fill_escrow(template: bytes, ctx: dict[str, Any], notes: str | None) -> byte
                 render.fill_blank(c.paragraphs, field, value)
 
         fill("MSA and Order Form", "Order Form No.:", of_ref)
+        fill("MSA and Order Form", "MSA reference/date:", msa)
+        fill("MSA and Order Form", "Order Effective Date:", _fmt_date(opp.get("order_effective_date")))
         fill("Customer / remitter", "Legal entity:", party["name"])
         fill("Customer / remitter", "Registered jurisdiction:", party["jurisdiction"])
         fill("Upfront Payment", "Committed Value (USD):", opp["committed_value_usd"])
@@ -333,6 +379,13 @@ def fill_escrow(template: bytes, ctx: dict[str, Any], notes: str | None) -> byte
         latest = (opp.get("latest_delivery_date") or "")
         if latest:
             fill("Payment deadline", "latest target:", _fmt_date(latest))
+        fill("Payment deadline", "Order Effective Date:", _fmt_date(opp.get("order_effective_date")))
+        for label, key in (("30th Business Day cutoff:", "cutoff_30_business_days"), ("(5th Business Day):", "receipt_due_5_business_days")):
+            d = _fmt_date(opp.get(key))
+            fill("Payment deadline", label, f"{d} [draft]" if d else None)
+        am = (ctx.get("tensorbay_contacts") or {}).get("am") or (ctx.get("tensorbay_contacts") or {}).get("ae")
+        if am:
+            fill("Verified contacts", "TensorBay:", _person(am["name"], am.get("email")))
         customer_contact = _person(party["signatory"], party["signatory_email"])
         fill("Verified contacts", "Customer:", customer_contact)
 
@@ -360,7 +413,8 @@ def fill_nda(template: bytes, ctx: dict[str, Any], notes: str | None) -> bytes:
     purpose = notes or (
         f"Evaluation and negotiation of dedicated GPU compute capacity ({opp['gpus']} × {opp['gpu_model']})"
     )
-    render.replace_everywhere(doc, [
+    today = _fmt_date(ctx.get("today"))
+    render.replace_everywhere(doc, ([("Effective Date: ____ / ____ / ______", f"Effective Date: {today}")] if today else []) + [
         ("TB-NDA-______-______", ref),
         ("Purpose: ______________________________________________________________", f"Purpose: {purpose}"),
         ("PARTY B: ____________________________", f"PARTY B: {cust['legal_name']}"),
@@ -375,4 +429,35 @@ def fill_nda(template: bytes, ctx: dict[str, Any], notes: str | None) -> bytes:
             contact = _person(it.get("signatory_name"), it.get("notices_email")) or _contact_line(ctx["contacts"], "EXECUTIVE", "COMMERCIAL")
             if contact:
                 render.set_cell_text(row.cells[3], contact, bold=True)
+    return render.docx_bytes(doc)
+
+
+# --------------------------------------------------------------------------- #
+# Commercial Partnership and Referral Agreement (a flat 3%, so there is nothing to choose in it)
+# --------------------------------------------------------------------------- #
+def fill_referral(template: bytes, partner: dict[str, Any], today: str, code: str) -> bytes:
+    """``partner``: legal_name, company_form, jurisdiction, registration_number, registered_address,
+    signatory_name, signatory_title, signatory_email. What is missing stays as the form's own blank."""
+    doc = docx.Document(io.BytesIO(template))
+    name = partner.get("legal_name") or ""
+    pairs: list[tuple[str, str]] = []
+    if name:
+        pairs += [("[PARTNER LEGAL NAME]", name.upper()), ("[Partner legal name]", name)]
+    for placeholder, key in (("[company form]", "company_form"), ("[jurisdiction]", "jurisdiction"),
+                             ("[address]", "registered_address"), ("[name]", "signatory_name"), ("[title]", "signatory_title")):
+        if partner.get(key):
+            pairs.append((placeholder, _one_line(str(partner[key]))))
+    if partner.get("registration_number"):
+        pairs.append(("registration number [●]", f"registration number {partner['registration_number']}"))
+    d = _fmt_date(today)
+    if d:
+        pairs.append(("Date: ____ / ____ / ______", f"Date: {d}"))
+    pairs.append(("TB-PARTNER-______-______", f"TB-PARTNER-{code}-{today[:4]}{today[5:7]}"))
+    render.replace_everywhere(doc, pairs)
+    sign = next((t for t in doc.tables if t.rows and "For and on behalf of TENSORBAY" in t.rows[0].cells[0].text), None)
+    if sign is not None and len(sign.rows[0].cells) > 1:
+        cell = sign.rows[0].cells[1]
+        for label, key in (("Name:", "signatory_name"), ("Title:", "signatory_title"), ("Email:", "signatory_email")):
+            if partner.get(key):
+                render.fill_blank(cell.paragraphs, label, str(partner[key]))
     return render.docx_bytes(doc)

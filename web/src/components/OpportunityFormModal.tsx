@@ -73,6 +73,7 @@ export interface Opportunity {
   latest_delivery_date: string | null;
   availability_offer_id?: string | null;
   committed_qty?: number | null;
+  msa_date?: string | null;
   ae_id?: string | null; am_id?: string | null; referral_id?: string | null;
   price_per_gpu_hour?: string | number | null; price_status?: 'PENDING' | 'APPROVED' | null;
   payment_status?: 'UNPAID' | 'PARTIAL' | 'PAID'; paid_amount?: string | number | null; paid_date?: string | null;
@@ -103,6 +104,7 @@ export interface OpportunityInput {
   payment_structure: string;
   first_delivery_date: string | null;
   latest_delivery_date: string | null;
+  msa_date: string | null;
   ae_id: string; am_id: string; referral_id: string;
   price_per_gpu_hour: string;
   payment_status: 'UNPAID' | 'PARTIAL' | 'PAID'; paid_amount: string; paid_date: string | null;
@@ -149,7 +151,7 @@ export function emptyOpportunity(stage: SalesStage = 'NEW_LEAD'): OpportunityInp
     duration_months: 12,
     commercial_model: 'GPU_MONTHLY',
     expected_mrr: 0,
-    ae_id: '', am_id: '', referral_id: '', price_per_gpu_hour: '',
+    msa_date: null, ae_id: '', am_id: '', referral_id: '', price_per_gpu_hour: '',
     payment_status: 'UNPAID', paid_amount: '', paid_date: null,
     probability: stageProb(stage),
     sales_stage: stage,
@@ -214,7 +216,7 @@ export default function OpportunityFormModal({
         duration_months: editing.duration_months,
         commercial_model: editing.commercial_model,
         expected_mrr: Number(editing.expected_mrr),
-        ae_id: editing.ae_id ?? '', am_id: editing.am_id ?? '', referral_id: editing.referral_id ?? '',
+        msa_date: editing.msa_date ?? null, ae_id: editing.ae_id ?? '', am_id: editing.am_id ?? '', referral_id: editing.referral_id ?? '',
         price_per_gpu_hour: editing.price_per_gpu_hour == null ? '' : String(Number(editing.price_per_gpu_hour)),
         payment_status: editing.payment_status ?? 'UNPAID', paid_amount: editing.paid_amount == null ? '' : String(Number(editing.paid_amount)), paid_date: editing.paid_date ?? null,
         probability: editing.probability,
@@ -278,11 +280,12 @@ export default function OpportunityFormModal({
       ae_id: (form.ae_id || null) as unknown as string, am_id: (form.am_id || null) as unknown as string, referral_id: (form.referral_id || null) as unknown as string,
       price_per_gpu_hour: (form.price_per_gpu_hour.trim() === '' ? null : Number(form.price_per_gpu_hour)) as unknown as string,
       expected_mrr: priceNum > 0 ? calcMrr : form.expected_mrr,
+      msa_date: form.msa_date || null,
       payment_status: form.payment_status,
       paid_amount: (form.paid_amount.trim() === '' ? null : Number(form.paid_amount)) as unknown as string,
       paid_date: form.paid_date || null,
     };
-    if (editing) updateMut.mutate({ id: editing.id, payload: { ...payload, ...(COMMITTED_STAGES.includes(form.sales_stage) ? { availability_offer_id: lineId } : {}) } as Partial<OpportunityInput> });
+    if (editing) updateMut.mutate({ id: editing.id, payload: { ...payload, ...(COMMITTED_STAGES.includes(form.sales_stage) || lineId !== (editing.availability_offer_id ?? null) ? { availability_offer_id: lineId } : {}) } as Partial<OpportunityInput> });
     else createMut.mutate(payload);
   }
 
@@ -495,8 +498,10 @@ export default function OpportunityFormModal({
                 <option value="LOST" title={STAGE_HINT.LOST}>Lost</option>
               </select>
             </div>
-            {editing && COMMITTED_STAGES.includes(form.sales_stage) && (
-              <AvailabilityLinePicker opportunityId={editing.id} value={lineId} onChange={setLineId} />
+            {editing && (
+              <AvailabilityLinePicker opportunityId={editing.id} value={lineId} onChange={setLineId}
+                autoPick={COMMITTED_STAGES.includes(form.sales_stage)}
+                label={COMMITTED_STAGES.includes(form.sales_stage) ? 'Availability line (where these GPUs come from)' : 'Availability line (optional: sets the facility in the documents and the minimum price)'} />
             )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -668,6 +673,13 @@ export default function OpportunityFormModal({
                   </div>
                 </>
               )}
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label className="label" htmlFor="opp_msa_date">MSA date</label>
+                <DateInput id="opp_msa_date" className="input" value={form.msa_date ?? ''} onChange={(e) => setForm({ ...form, msa_date: e.target.value || null })} />
+                <span className="text-xs text-grape-soft">Set when the deal is signed. Fills the contract dates (effective date, cutoff, receipt deadline).</span>
+              </div>
             </div>
             <p className="text-xs text-grape-soft">Payment is tracked apart from the stage: a deal can be paid before the deployment is done.</p>
           </div>

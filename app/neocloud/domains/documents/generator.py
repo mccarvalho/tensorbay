@@ -144,6 +144,7 @@ async def run_generation(document_id: str) -> None:
         try:
             opp, customer, contacts, quote = await deal.load_deal(session, doc.opportunity_id)
             ctx = deal.build_context(opp, customer, contacts, quote)
+            await deal.enrich(session, ctx, opp)
             submitted = await intake_service.latest_submitted(session, opp.id)
             ctx["customer_intake"] = submitted.data if submitted else None
             svc = BedrockDocumentService(settings)

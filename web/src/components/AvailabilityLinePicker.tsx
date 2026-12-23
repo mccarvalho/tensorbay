@@ -19,9 +19,9 @@ export function lineLabel(o: LineOption): string {
   return `${o.gpu_model}${o.cooling ? ` ${o.cooling.toLowerCase()}` : ''} · ${o.site} · ${when(o.available_from)} · ${o.available_qty} ${unit} free${o.fits ? '' : ' (not enough)'}`;
 }
 
-interface Props { opportunityId: string; value: string | null; onChange: (id: string | null) => void; id?: string }
+interface Props { opportunityId: string; value: string | null; onChange: (id: string | null) => void; id?: string; autoPick?: boolean; label?: string }
 
-export default function AvailabilityLinePicker({ opportunityId, value, onChange, id = 'opp_line' }: Props): ReactElement {
+export default function AvailabilityLinePicker({ opportunityId, value, onChange, id = 'opp_line', autoPick = true, label = 'Availability line (where these GPUs come from)' }: Props): ReactElement {
   const q = useQuery({
     queryKey: ['availability-options', opportunityId],
     queryFn: () => api.get<LineOption[]>(`/v1/sales/opportunities/${opportunityId}/availability-options`),
@@ -29,7 +29,7 @@ export default function AvailabilityLinePicker({ opportunityId, value, onChange,
   const opts = q.data ?? [];
   // Suggest the line the deal already holds, else the first one that fits.
   useEffect(() => {
-    if (value || !opts.length) return;
+    if (!autoPick || value || !opts.length) return;
     const pick = opts.find((o) => o.current) ?? opts.find((o) => o.fits);
     if (pick) onChange(pick.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -37,7 +37,7 @@ export default function AvailabilityLinePicker({ opportunityId, value, onChange,
   const sel = opts.find((o) => o.id === value);
   return (
     <div>
-      <label className="label" htmlFor={id}>Availability line (where these GPUs come from)</label>
+      <label className="label" htmlFor={id}>{label}</label>
       <select id={id} className="input" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} data-testid="line-picker">
         <option value="">{q.isLoading ? 'Loading…' : opts.length ? 'Choose a line' : 'No line for this GPU model'}</option>
         {opts.map((o) => <option key={o.id} value={o.id}>{lineLabel(o)}</option>)}

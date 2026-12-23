@@ -1,0 +1,108 @@
+// Referral partners (finders): the register that feeds the deals and the Commercial Partnership and Referral Agreement.
+// The commission is always a flat 3% (see the standard form), so there is nothing to choose per partner.
+import { useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '../api';
+import { hasPermission } from '../permissions';
+import { useToast, errMessage } from '../components/toast';
+import { Badge, DataTable, EmptyState, ErrorState, Modal, SectionHeader, Spinner, type Column } from '../components/ui';
+
+interface Referral {
+  id: string; name: string; status: string; email: string | null; notes: string | null;
+  legal_name: string | null; company_form: string | null; jurisdiction: string | null; registration_number: string | null;
+  registered_address: string | null; signatory_name: string | null; signatory_title: string | null; signatory_email: string | null;
+}
+
+const EMPTY = { name: '', email: '', legal_name: '', company_form: '', jurisdiction: '', registration_number: '', registered_address: '',
+  signatory_name: '', signatory_title: '', signatory_email: '', notes: '' };
+
+export default function Referrals() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const canWrite = hasPermission('customer.write');
+  const canDoc = hasPermission('document.generate');
+  const [editing, setEditing] = useState<Referral | 'new' | null>(null);
+  const q = useQuery({ queryKey: ['referrals'], queryFn: () => api.get<Referral[]>('/v1/sales/referrals') });
+
+  const agreement = useMutation({
+    mutationFn: async (r: Referral) => {
+      const { blob, filename } = await api.download(`/v1/sales/referrals/${r.id}/agreement`);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+    },
+    onError: (e) => toast.error(errMessage(e, 'Could not generate the agreement')),
+  });
+  const toDrive = useMutation({
+    mutationFn: (r: Referral) => api.post<{ drive_url: string | null }>(`/v1/sales/referrals/${r.id}/agreement/drive`, {}),
+    onSuccess: (r) => { toast.success('Agreement saved in Google Drive'); if (r.drive_url) window.open(r.drive_url, '_blank'); },
+    onError: (e) => toast.error(errMessage(e, 'Could not save to Drive')),
+  });
+
+  const cols: Array<Column<Referral>> = [
+    { key: 'name', header: 'Referral', render: (r) => <div className="flex flex-col"><span className="font-medium text-white">{r.name}</span>
+      {r.legal_name && r.legal_name !== r.name && <span className="text-xs text-grape-soft">{r.legal_name}</span>}</div> },
+    { key: 'contact', header: 'Contact', render: (r) => <span className="text-xs text-grape-soft">{r.email ?? '—'}</span> },
+    { key: 'signatory', header: 'Signatory', render: (r) => r.signatory_name ? <span className="text-xs">{r.signatory_name}{r.signatory_title ? `, ${r.signatory_title}` : ''}</span> : <span className="text-xs text-grape-soft">to complete</span> },
+    { key: 'status', header: '', render: (r) => <Badge tone={r.status === 'ACTIVE' ? 'success' : 'neutral'}>{r.status}</Badge> },
+    { key: 'a', header: '', className: 'text-right', render: (r) => (
+      <span className="flex justify-end gap-2">
+        {canDoc && <button type="button" className="btn-ghost px-2.5 py-1 text-xs" data-testid={`agreement-${r.id}`} disabled={agreement.isPending} onClick={() => agreement.mutate(r)}>Agreement (DOCX)</button>}
+        {canDoc && <button type="button" className="btn-ghost px-2.5 py-1 text-xs" disabled={toDrive.isPending} onClick={() => toDrive.mutate(r)}>Save to Drive</button>}
+        {canWrite && <button type="button" className="btn-ghost px-2.5 py-1 text-xs" data-testid={`edit-${r.id}`} onClick={() => setEditing(r)}>Edit</button>}
+      </span>) },
+  ];
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <SectionHeader eyebrow="COMMERCIAL · REFERRALS" title="Referral partners"
+          description="Partners who bring deals. The agreement is the standard TensorBay form: a flat 3% of the Net Collected Revenue of the first two Closed Contracts referred." />
+        {canWrite && <button type="button" className="btn-primary" data-testid="new-referral-btn" onClick={() => setEditing('new')}>+ New referral</button>}
+      </div>
+      {q.isLoading ? <Spinner /> : q.isError ? <ErrorState error={q.error} /> : (
+        <DataTable columns={cols} rows={q.data ?? []} rowKey={(r) => r.id}
+          empty={<EmptyState title="No referral partners yet" hint="Register a partner here or from the opportunity form." />} />
+      )}
+      {editing && <ReferralModal referral={editing === 'new' ? null : editing} onClose={() => setEditing(null)}
+        onSaved={() => { setEditing(null); qc.invalidateQueries({ queryKey: ['referrals'] }); qc.invalidateQueries({ queryKey: ['sales-people'] }); }} />}
+    </div>
+  );
+}
+
+function ReferralModal({ referral, onClose, onSaved }: { referral: Referral | null; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [f, setF] = useState(referral ? Object.fromEntries(Object.keys(EMPTY).map((k) => [k, (referral as unknown as Record<string, string | null>)[k] ?? ''])) as typeof EMPTY : EMPTY);
+  const set = (k: keyof typeof EMPTY) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const save = useMutation({
+    mutationFn: () => {
+      const body = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, k === 'name' ? v.trim() : (v.trim() || null)]));
+      return referral ? api.patch(`/v1/sales/referrals/${referral.id}`, body) : api.post('/v1/sales/referrals', body);
+    },
+    onSuccess: () => { toast.success('Referral saved'); onSaved(); },
+    onError: (e) => toast.error(errMessage(e, 'Could not save the referral')),
+  });
+  const field = (k: keyof typeof EMPTY, label: string, span = false, ph = '') => (
+    <div className={span ? 'sm:col-span-2' : ''}><label className="label" htmlFor={`rf_${k}`}>{label}</label>
+      <input id={`rf_${k}`} className="input" value={f[k]} placeholder={ph} onChange={set(k)} /></div>);
+  return (
+    <Modal open onClose={onClose} size="wide" title={referral ? `Edit ${referral.name}` : 'New referral'}>
+      <form className="flex flex-col gap-4" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }}>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div><label className="label" htmlFor="rf_name">Name *</label><input id="rf_name" className="input" required value={f.name} onChange={set('name')} /></div>
+          {field('email', 'Email')}
+          <div className="sm:col-span-2"><span className="eyebrow">FOR THE AGREEMENT</span></div>
+          {field('legal_name', 'Legal name')}{field('company_form', 'Company form', false, 'limited liability company')}
+          {field('jurisdiction', 'Jurisdiction', false, 'Delaware, USA')}{field('registration_number', 'Registration number')}
+          {field('registered_address', 'Registered address', true)}
+          {field('signatory_name', 'Signatory name')}{field('signatory_title', 'Signatory title')}
+          {field('signatory_email', 'Signatory email', true)}
+          <div className="sm:col-span-2"><label className="label" htmlFor="rf_notes">Notes</label><textarea id="rf_notes" className="input" rows={2} value={f.notes} onChange={set('notes')} /></div>
+        </div>
+        <div className="flex justify-end gap-3">
+          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn-primary" data-testid="referral-save" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

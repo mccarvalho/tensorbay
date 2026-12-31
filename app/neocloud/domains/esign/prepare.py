@@ -74,6 +74,18 @@ def _column_header(table, row_index: int, col_index: int) -> str:
     return ""
 
 
+def _heading(cell) -> str:
+    """The party named above the signature line (not the name, title or email filled in below it)."""
+    parts: list[str] = []
+    for par in cell.paragraphs:
+        m = _SIGN_LINE.search(par.text)
+        if m:
+            parts.append(par.text[: m.start()])
+            break
+        parts.append(par.text)
+    return "\n".join(parts)
+
+
 def _scan(document) -> list[tuple[object, str]]:
     """(cell, role) for every signature block that is signed."""
     found: list[tuple[object, str]] = []
@@ -84,7 +96,7 @@ def _scan(document) -> list[tuple[object, str]]:
                 if id(cell._tc) in seen or not _SIGN_LINE.search(cell.text):
                     continue
                 seen.add(id(cell._tc))
-                role = _role_of(f"{cell.text}\n{_column_header(table, ri, ci)}")
+                role = _role_of(f"{_heading(cell)}\n{_column_header(table, ri, ci)}")
                 if role:
                     found.append((cell, role))
     return found

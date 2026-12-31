@@ -140,6 +140,18 @@ class DocuSign:
         return {"status": env.get("status", ""), "declinedReason": env.get("voidedReason") or env.get("declinedReason"),
                 "completedDateTime": env.get("completedDateTime"), "signers": rec.get("signers", [])}
 
+    async def tabs(self, envelope_id: str) -> list[dict]:
+        """Where DocuSign placed each field: ``[{"recipientId", "name", "tabs": {"signHereTabs": [{"pageNumber", "xPosition", "yPosition"}]}}]``."""
+        rec = (await self._call("GET", f"/envelopes/{envelope_id}/recipients", params={"include_tabs": "true"})).json()
+        out = []
+        for signer in rec.get("signers", []):
+            kinds = {}
+            for kind, items in (signer.get("tabs") or {}).items():
+                kinds[kind] = [{"pageNumber": int(t.get("pageNumber", 0)), "xPosition": t.get("xPosition"), "yPosition": t.get("yPosition")}
+                               for t in items]
+            out.append({"recipientId": signer.get("recipientId"), "name": signer.get("name"), "tabs": kinds})
+        return out
+
     async def download(self, envelope_id: str, which: str = "combined") -> bytes:
         return (await self._call("GET", f"/envelopes/{envelope_id}/documents/{which}")).content
 

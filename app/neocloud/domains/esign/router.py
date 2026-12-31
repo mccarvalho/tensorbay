@@ -257,6 +257,23 @@ async def refresh_envelope(envelope_id: str, session: Session, settings: Cfg, _u
     return _out(row)
 
 
+@router.get("/envelopes/{envelope_id}/tabs")
+async def envelope_tabs(envelope_id: str, session: Session, settings: Cfg, _user: Sender) -> dict:
+    """Where DocuSign put the signature, date and initials fields (pages), per signer: to check a document is signable."""
+    row = await _envelope(session, envelope_id)
+    _conn, client = await _ready(session, settings)
+    if not row.envelope_id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This envelope was never created in DocuSign.")
+    try:
+        signers = await client.tabs(row.envelope_id)
+    except docusign.DocuSignError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    summary = [{"recipientId": s["recipientId"], "name": s["name"],
+                "fields": {kind: sorted({t["pageNumber"] for t in items}) for kind, items in s["tabs"].items()},
+                "counts": {kind: len(items) for kind, items in s["tabs"].items()}} for s in signers]
+    return {"signers": summary}
+
+
 @router.post("/envelopes/{envelope_id}/resend", response_model=EnvelopeOut)
 async def resend_envelope(envelope_id: str, session: Session, settings: Cfg, _user: Sender) -> EnvelopeOut:
     row = await _envelope(session, envelope_id)

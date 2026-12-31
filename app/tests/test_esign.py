@@ -143,6 +143,9 @@ class FakeDocuSign:
     async def download(self, envelope_id: str, which: str = "combined") -> bytes:
         return b"%PDF signed" if which == "combined" else b"%PDF certificate"
 
+    async def tabs(self, envelope_id: str) -> list[dict]:
+        return [{"recipientId": "1", "name": "M", "tabs": {"signHereTabs": [{"pageNumber": 5}], "initialHereTabs": [{"pageNumber": 1}, {"pageNumber": 2}]}}]
+
     async def void(self, envelope_id: str, reason: str) -> None:
         self.voided.append(reason)
 
@@ -238,6 +241,8 @@ async def test_send_follow_and_file_the_signed_copy(client, session, esign) -> N
     assert (await client.get(f"{V1}/esign/envelopes/{env['id']}/certificate")).content == b"%PDF certificate"
     notes = (await session.execute(select(Activity).where(Activity.customer_id == cid))).scalars().all()
     assert any(a.subject == "Signed: MSA - Acme Inc" for a in notes)
+    tabs = (await client.get(f"{V1}/esign/envelopes/{env['id']}/tabs")).json()
+    assert tabs["signers"][0]["fields"] == {"signHereTabs": [5], "initialHereTabs": [1, 2]} and tabs["signers"][0]["counts"]["initialHereTabs"] == 2
     # Nothing to void or resend any more.
     assert (await client.post(f"{V1}/esign/envelopes/{env['id']}/void")).status_code == 409
 

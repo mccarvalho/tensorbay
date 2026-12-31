@@ -90,15 +90,19 @@ def _heading(cell) -> str:
 
 
 def _scan(document) -> list[tuple[object, str]]:
-    """(cell, role) for every signature block that is signed."""
+    """(cell, role) for every signature block that is signed. A row that has a party left blank in the form
+    ("JOINING PARTY: ____") is skipped as a whole: nobody signs it, and nobody accepts it for TensorBay."""
     found: list[tuple[object, str]] = []
-    seen: set[int] = set()
+    seen: list[object] = []  # the cell elements themselves: ids of short-lived proxies could repeat
     for table in document.tables:
         for ri, row in enumerate(table.rows):
-            for ci, cell in enumerate(row.cells):
-                if id(cell._tc) in seen or not _SIGN_LINE.search(cell.text):
+            cells = list(row.cells)
+            if any(_UNUSED_PARTY.search(_heading(c)) for c in cells):
+                continue
+            for ci, cell in enumerate(cells):
+                if any(cell._tc is e for e in seen) or not _SIGN_LINE.search(cell.text):
                     continue
-                seen.add(id(cell._tc))
+                seen.append(cell._tc)
                 role = _role_of(f"{_heading(cell)}\n{_column_header(table, ri, ci)}")
                 if role:
                     found.append((cell, role))

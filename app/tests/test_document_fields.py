@@ -186,3 +186,20 @@ def test_replaced_signatory_text_is_not_set_in_bold():
     signatory.apply(d)
     assert d.paragraphs[0].text == "Title: Chief Executive Officer"
     assert not any(r.bold for r in d.paragraphs[0].runs)
+
+
+def test_tensorbay_block_blank_lines_are_filled_with_the_ceo():
+    from neocloud.domains.documents import signatory
+
+    d = docx.Document()
+    t = d.add_table(rows=1, cols=2)
+    t.rows[0].cells[0].text = "Order Form accepted for TensorBay Technology, LLC"
+    for line in ("Signature:  ______", "Name and title:  ______", "Date:  ______"):
+        t.rows[0].cells[0].add_paragraph(line)
+    t.rows[0].cells[1].text = "Order Form accepted for Customer"
+    for line in ("Signature:  ______", "Name and title:  ______"):
+        t.rows[0].cells[1].add_paragraph(line)
+    signatory.apply(d)
+    left, right = (c.text for c in t.rows[0].cells)
+    assert "Name and title: Mauricio Cesar de Carvalho, Chief Executive Officer" in left
+    assert "Name and title:  ______" in right  # the customer's own lines are not TensorBay's to fill

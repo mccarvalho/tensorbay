@@ -24,13 +24,16 @@ def apply(doc) -> None:  # noqa: ANN001
         for old, new in ((_OLD_NAME, NAME), (_OLD_TITLE, TITLE)):
             while old in par.text and render.replace_in_paragraph(par, old, new, bold=False):
                 pass
-    for table in doc.tables:
-        for row in table.rows:
-            for cell in row.cells:
-                text = cell.text
-                if not (_SIGN_LINE.search(text) and "tensorbay" in text.lower()):
-                    continue
-                for par in cell.paragraphs:  # one line per paragraph, or several lines in one (line breaks)
-                    for old in _OLD_EMAILS:
-                        if re.search(r"(^|\n)\s*Email\s*:\s*" + re.escape(old), par.text, re.I):
-                            render.replace_in_paragraph(par, old, EMAIL, bold=False)
+    from neocloud.domains.esign import prepare  # the same reading of the signature blocks as at sending
+
+    for cell, role in prepare._scan(doc):  # noqa: SLF001
+        if role != "tensorbay":
+            continue
+        for par in cell.paragraphs:  # one line per paragraph, or several lines in one (line breaks)
+            for old in _OLD_EMAILS:
+                if re.search(r"(^|\n)\s*Email\s*:\s*" + re.escape(old), par.text, re.I):
+                    render.replace_in_paragraph(par, old, EMAIL, bold=False)
+        # Lines the form leaves blank for TensorBay's own block.
+        for label, value in (("Name and title:", f"{NAME}, {TITLE}"), ("Name/title:", f"{NAME}, {TITLE}"),
+                             ("Name:", NAME), ("Title:", TITLE), ("Email:", EMAIL)):
+            render.fill_blank(cell.paragraphs, label, value)

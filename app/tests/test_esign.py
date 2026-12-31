@@ -370,3 +370,18 @@ async def test_check_reviews_a_document_without_sending_it(client, session, esig
     out = r.json()
     assert out["roles"] == ["tensorbay", "counterparty"] and out["signature_pages"] == [5] and out["pages"] == 6
     assert out["issues"] == [] and fake.discarded == ["env-1"] and fake.drafts_sent == []  # a draft, thrown away
+
+
+def test_a_row_with_a_blank_party_is_not_signed_by_anybody_and_every_block_is_found() -> None:
+    d = docx.Document()
+    nda = d.add_table(rows=1, cols=2)
+    _cell(nda.rows[0].cells[0], ["For and on behalf of", "JOINING PARTY: ______", "Signature:  ______"])
+    _cell(nda.rows[0].cells[1], ["For and on behalf of", "ACCEPTED: TENSORBAY TECHNOLOGY, LLC", "Signature:  ______"])
+    for _ in range(6):  # many blocks: none may be skipped
+        t = d.add_table(rows=1, cols=2)
+        _cell(t.rows[0].cells[0], ["TENSORBAY TECHNOLOGY, LLC", "Signature:  ______"])
+        _cell(t.rows[0].cells[1], ["ACME INC", "Signature:  ______"])
+    buf = io.BytesIO()
+    d.save(buf)
+    p = prepare.prepare(buf.getvalue())
+    assert p.blocks == 12 and _xml(p.data).count("/sn1/") == 6 and _xml(p.data).count("/sn2/") == 6

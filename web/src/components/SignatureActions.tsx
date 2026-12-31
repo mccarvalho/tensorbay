@@ -136,7 +136,7 @@ function SendModal({ source, onClose, onSent }: { source: Source; onClose: () =>
           )}
           {(plan.data?.placeholders.length ?? 0) > 0 && (
             <p className="rounded-xl bg-warning/10 p-3 text-sm text-warning" data-testid="esign-blanks">
-              Still blank in the document: {plan.data!.placeholders.join(', ')}. Fill them in (for example the partner or customer details) before sending, or send it as it is.
+              Still blank or marked for review in the document: {plan.data!.placeholders.join(', ')}. Complete them (for example the customer or partner details) before sending, or send it as it is.
             </p>
           )}
           {roles.map((role) => (

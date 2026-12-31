@@ -49,6 +49,8 @@ from neocloud.domains.economics.models import RepType, SalesRep
 from neocloud.domains.emailsync.models import UnmatchedEmail, UnmatchedStatus
 from neocloud.domains.leads import service as lead_service
 from neocloud.domains.leads import emails as lead_emails
+from neocloud.domains.leads import referral_registration as reg
+from neocloud.domains.leads import referrals as referral_inbound
 from neocloud.domains.leads.models import OPEN_STATUSES, Lead, LeadEmail, LeadStatus
 from neocloud.domains.leads.parsing import (
     clean,
@@ -57,6 +59,7 @@ from neocloud.domains.leads.parsing import (
     split_region,
 )
 from neocloud.domains.leads.schemas import (
+    ReferralDecision,
     LeadConvert,
     LeadConvertResult,
     LeadCreate,
@@ -467,6 +470,8 @@ async def update_lead(lead_id: str, payload: LeadUpdate, session: Session, user:
             raise HTTPException(status_code=403, detail="Only managers can reassign leads")
         if await session.get(SalesRep, changes["assigned_rep_id"]) is None:
             raise HTTPException(status_code=404, detail="Assigned rep not found")
+    if "referral_tier" in changes and not _is_privileged(user):
+        raise HTTPException(status_code=403, detail="Only managers can confirm the fee tier")
     remember = bool(changes.pop("remember_sender", False))
     if "referral_id" in changes:
         if not _is_privileged(user):
@@ -538,6 +543,34 @@ async def disqualify_lead(
         actor=user.subject,
         new_value={"reason": payload.reason},
     )
+    await session.refresh(lead)
+    return lead
+
+
+@router.post("/{lead_id}/referral/decision", response_model=LeadRead)
+async def referral_decision(
+    lead_id: str, payload: ReferralDecision, background: BackgroundTasks, session: Session, user: WriteUser,
+    settings: Annotated[Settings, Depends(get_settings)],
+):
+    """Accept, decline or ask for more information on a partner Registration. The partner is told by email."""
+    lead = await _get_visible_lead(session, lead_id, user)
+    if payload.tier == "FULL_SUPPORT" and payload.decision == "accept" and not _is_privileged(user):
+        raise HTTPException(status_code=403, detail="Only managers can confirm the Full Support tier")
+    now = datetime.now(timezone.utc)
+    try:
+        status_after = reg.decide(lead, decision=payload.decision, tier=payload.tier, note=payload.note, now=now)
+    except reg.DecisionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    lead.updated_by = user.subject
+    await session.flush()
+    await record_audit(session, action="referral_decision", entity_type=ENTITY_LEAD, entity_id=lead.id, actor=user.subject,
+                       new_value={"decision": payload.decision, "status": status_after, "tier": lead.referral_tier})
+    partner = await session.get(SalesRep, lead.referral_id) if lead.referral_id else None
+    to = reg.partner_address(lead, partner)
+    if to:
+        subject, text = reg.decision_reply(lead.referral_person_name or (partner.name if partner else None), reg.reference_for(lead),
+                                           status_after, lead.referral_tier, lead.referral_protection_until, payload.note)
+        background.add_task(referral_inbound.send_plain, settings, [to], subject, text)
     await session.refresh(lead)
     return lead
 
@@ -661,6 +694,8 @@ async def convert_lead(
             account_owner_email=rep.email if rep else None,
             account_owner_sub=rep.cognito_sub if rep else None,
             referral_id=lead.referral_id,
+            referral_person=lead.referral_person_name,
+            referral_tier=lead.referral_tier,
             created_by=user.subject,
             updated_by=user.subject,
         )

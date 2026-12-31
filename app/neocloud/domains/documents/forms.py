@@ -448,6 +448,8 @@ def fill_referral(template: bytes, partner: dict[str, Any], today: str, code: st
     for placeholder, key in (("[company form]", "company_form"), ("[jurisdiction]", "jurisdiction"),
                              ("[address]", "registered_address"), ("[name]", "signatory_name"), ("[title]", "signatory_title")):
         if partner.get(key):
+            if key == "registered_address":
+                pairs.append(("[address] ,", _one_line(str(partner[key])) + ","))  # the form has a stray space
             pairs.append((placeholder, _one_line(str(partner[key]))))
     if partner.get("registration_number"):
         pairs.append(("registration number [●]", f"registration number {partner['registration_number']}"))

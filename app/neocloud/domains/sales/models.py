@@ -152,6 +152,9 @@ class Opportunity(Base, UUIDMixin, AuditMixin, TenantMixin):
     ae_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     am_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     referral_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    # Who at the partner made the indication, and the fee tier confirmed by TensorBay (copied from the lead).
+    referral_person: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    referral_tier: Mapped[str | None] = mapped_column(String(16), nullable=True)
     # Price per GPU-hour; when set, expected_mrr = GPUs x price x 730 h. Below the availability floor it waits
     # for an administrator (price_status PENDING), like an order under the minimum.
     price_per_gpu_hour: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)

@@ -25,6 +25,7 @@ class ParsedEmail:
     forwarded_addrs: list[str] = field(default_factory=list)
     # False when the receiving server reports the sender could not be authenticated (no DKIM/DMARC pass).
     auth_pass: bool = True
+    from_name: str = ""
 
     @property
     def participants(self) -> list[str]:
@@ -213,6 +214,13 @@ def _header(headers: list[dict], name: str) -> str | None:
     return None
 
 
+def _display_name(value: str | None) -> str:
+    for name, _addr in getaddresses([value] if value else []):
+        if name.strip():
+            return " ".join(name.split())[:255]
+    return ""
+
+
 def _authenticated(headers: list[dict]) -> bool:
     """``Authentication-Results`` from the receiving server: a DKIM or DMARC pass. Without the header
     nothing can be said against the sender."""
@@ -259,4 +267,5 @@ def parse_gmail_message(msg: dict) -> ParsedEmail | None:
         body_text=clean_body(raw_body, keep_quoted=fwd),
         forwarded_addrs=forwarded_addresses(raw_body),
         auth_pass=_authenticated(headers),
+        from_name=_display_name(_header(headers, "From")),
     )

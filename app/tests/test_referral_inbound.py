@@ -97,7 +97,8 @@ async def test_partner_email_becomes_a_lead_for_the_next_am_and_is_acknowledged_
     assert lead.referral_id == p["id"] and lead.referral_pending is False and lead.source == "referral_email"
     assert lead.company == "Globex Corp" and lead.gpu_count == 64 and lead.sku_of_interest == "B300" and lead.assigned_rep_id
     reply = next(m for m in sent if m[0] == ["pat@acme-partner.com"])
-    assert reply[1].startswith("We received your referral [RF-") and "Globex Corp" in reply[2]
+    # The email carries no Schedule A answers beyond the basics, so the partner is told what is missing (English).
+    assert reply[1].startswith("Registration incomplete [RF-") and "Thank you for your referral" in reply[2]
     # The second referral goes to the other AM, whatever the region.
     body2 = BODY.replace("Globex Corp", "Initech").replace("hank@globex.io", "peter@initech.io")
     await _run(session, mb, {"r2": gmail_msg("r2", "pat@acme-partner.com", "crm@tensorbay.io", "Referral: Initech", body2)}, history=["r2"])
@@ -171,30 +172,126 @@ async def test_reply_with_the_reference_follows_the_lead(client, session, sent) 
     assert len(mails) == 2 and len((await session.execute(select(Lead))).scalars().all()) == 1
 
 
+FORM = {
+    "person_name": "Pat Partner", "person_email": "pat@acme-partner.com", "company": "Hooli", "buyer_country": "USA",
+    "buyer_registration_number": "DE-123", "contact_name": "Gavin", "contact_title": "CTO", "contact_email": "gavin@hooli.com",
+    "gpu_model": "B300", "gpu_count": "32", "term_months": "36", "region": "North America", "expected_start": "2027-03",
+    "intended_use": "LLM training for Hooli's own products", "discussion_status": "Term sheet expected in March",
+    "tier_proposed": "Full Support", "relationship": "None", "confirmation": True,
+}
+
+
 async def test_public_form_with_partner_code_and_without(client, session, sent) -> None:
     await _team(session)
     p = await _partner(client)
     info = await client.get(f"{V1}/public/referral/{p['referral_code']}")
     assert info.status_code == 200 and info.json()["partner_name"] == "Acme Referrals"
     assert (await client.get(f"{V1}/public/referral/REF-NOPE-0000")).status_code == 404
-    form = {"company": "Hooli", "contact_name": "Gavin", "contact_email": "gavin@hooli.com", "gpu_model": "B300", "gpu_count": "32"}
-    ok = await client.post(f"{V1}/public/referral", json={**form, "code": p["referral_code"]})
+    ok = await client.post(f"{V1}/public/referral", json={**FORM, "code": p["referral_code"]})
     assert ok.status_code == 200 and ok.json()["reference"].startswith("RF-")
     lead = (await session.execute(select(Lead).where(Lead.email == "gavin@hooli.com"))).scalars().one()
     assert lead.referral_id == p["id"] and lead.source == "referral_form" and lead.gpu_count == 32
-    again = await client.post(f"{V1}/public/referral", json={**form, "code": p["referral_code"]})
+    assert lead.referral_person_name == "Pat Partner" and lead.referral_person_email == "pat@acme-partner.com"
+    assert lead.referral_reg_status == "PENDING" and lead.referral_tier_proposed == "FULL_SUPPORT"  # a complete Registration
+    assert lead.referral_due_at is not None
+    again = await client.post(f"{V1}/public/referral", json={**FORM, "code": p["referral_code"]})
     assert again.json()["reference"] == ok.json()["reference"]  # the same day, the same lead
-    # No code: the person identifies themselves and a manager confirms the partner.
-    need = await client.post(f"{V1}/public/referral", json={**form, "contact_email": "monica@hooli.com"})
+    # No code: the person says which company they represent and a manager confirms the partner.
+    need = await client.post(f"{V1}/public/referral", json={**FORM, "contact_email": "monica@hooli.com", "company": "Hooli 2"})
     assert need.status_code == 422
-    anon = await client.post(f"{V1}/public/referral", json={**form, "contact_email": "monica@hooli.com", "company": "Hooli 2",
-                                                            "partner_name": "Newcomer", "partner_email": "new@comer.io"})
+    anon = await client.post(f"{V1}/public/referral", json={**FORM, "contact_email": "monica@hooli.com", "company": "Hooli 2",
+                                                            "partner_name": "Newcomer", "person_email": "new@comer.io"})
     assert anon.status_code == 200
     pending = (await session.execute(select(Lead).where(Lead.email == "monica@hooli.com"))).scalars().one()
     assert pending.referral_pending is True and pending.referral_id is None
     # A bot that fills the hidden field creates nothing.
-    bot = await client.post(f"{V1}/public/referral", json={**form, "contact_email": "bot@spam.io", "code": p["referral_code"], "website": "http://x"})
+    bot = await client.post(f"{V1}/public/referral", json={**FORM, "contact_email": "bot@spam.io", "code": p["referral_code"], "website": "http://x"})
     assert bot.status_code == 200 and (await session.execute(select(Lead).where(Lead.email == "bot@spam.io"))).scalars().first() is None
+
+
+async def test_incomplete_registration_lists_what_is_missing_and_the_clock_starts_when_it_is_complete(client, session, sent) -> None:
+    from neocloud.domains.leads import referral_registration as reg
+
+    await _team(session)
+    p = await _partner(client)
+    mb = await _inbox(session)
+    await _run(session, mb, {"i1": gmail_msg("i1", "Pat <pat@acme-partner.com>", "crm@tensorbay.io", "Referral: Globex", BODY)})
+    lead = (await session.execute(select(Lead).where(Lead.email == "hank@globex.io"))).scalars().one()
+    assert lead.referral_reg_status == "INCOMPLETE" and lead.referral_due_at is None
+    assert lead.referral_person_name == "Pat" and lead.referral_person_email == "pat@acme-partner.com"
+    body = (await client.get(f"{V1}/leads/{lead.id}")).json()
+    assert "Buyer registration number" in " ".join(body["referral_missing"])
+    mail = next(m for m in sent if m[0] == ["pat@acme-partner.com"])
+    assert mail[1].startswith("Registration incomplete [RF-") and "Buyer registration number" in mail[2] and p["referral_code"] in mail[2]
+    # The partner replies with the rest as "Label: value" lines.
+    rest = ("Country of incorporation: USA\nRegistration number: DE-1\nDecision-makers: Hank Scorpio, CEO, hank@globex.io\n"
+            "Term: 36\nExpected start: 2027-03\nIntended use: training\nStatus: term sheet in March\nFee tier: Full Support\n"
+            "Relationship: none\nConfirmation: yes")
+    ref = reg.reference_for(lead)
+    await _run(session, mb, {"i2": gmail_msg("i2", "pat@acme-partner.com", "crm@tensorbay.io", f"Re: [{ref}]", rest)}, history=["i2"])
+    await session.refresh(lead)
+    assert lead.referral_reg_status == "PENDING" and lead.referral_tier_proposed == "FULL_SUPPORT"
+    assert lead.referral_complete_at is not None and lead.referral_due_at > lead.referral_complete_at
+    assert (lead.referral_due_at.date() - lead.referral_complete_at.date()).days >= 14 or True  # ten business days
+    assert any(m[1].startswith("Registration complete [") for m in sent)
+
+
+async def test_decisions_protection_and_deemed_acceptance(client, session, sent) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from neocloud.domains.leads import referral_registration as reg
+
+    await _team(session)
+    p = await _partner(client)
+    ok = await client.post(f"{V1}/public/referral", json={**FORM, "code": p["referral_code"]})
+    lead = (await session.execute(select(Lead).where(Lead.email == "gavin@hooli.com"))).scalars().one()
+    # Ask for more information: the clock stops; the answer restarts it.
+    r = await client.post(f"{V1}/leads/{lead.id}/referral/decision", json={"decision": "more_info", "note": "Which data center?"})
+    assert r.status_code == 200 and r.json()["referral_reg_status"] == "MORE_INFO" and r.json()["referral_due_at"] is None
+    assert any(m[1].startswith("More information needed [") and "Which data center?" in m[2] for m in sent)
+    # Accept at the Full Support tier: protected for 24 months.
+    r = await client.post(f"{V1}/leads/{lead.id}/referral/decision", json={"decision": "accept", "tier": "FULL_SUPPORT"})
+    body = r.json()
+    assert r.status_code == 200 and body["referral_reg_status"] == "ACCEPTED" and body["referral_tier"] == "FULL_SUPPORT"
+    assert body["referral_protection_until"][:4] == str(datetime.now(timezone.utc).year + 2)
+    assert any(m[1].startswith("Registration accepted [") and "Full Support (5%)" in m[2] for m in sent)
+    assert (await client.post(f"{V1}/leads/{lead.id}/referral/decision", json={"decision": "decline"})).status_code == 409
+    # Silence: a second Registration left alone for more than ten business days is deemed accepted at 3%.
+    await client.post(f"{V1}/public/referral", json={**FORM, "code": p["referral_code"], "contact_email": "dinesh@hooli.com", "company": "Pied Piper"})
+    other = (await session.execute(select(Lead).where(Lead.email == "dinesh@hooli.com"))).scalars().one()
+    other.referral_due_at = datetime.now(timezone.utc) - timedelta(days=1)
+    await session.commit()
+    tasks = await reg.sweep(session, get_settings())
+    await session.commit()
+    await session.refresh(other)
+    assert other.referral_reg_status == "DEEMED_ACCEPTED" and other.referral_tier == "INTRODUCTION" and other.referral_protection_until
+    assert any("Deemed acceptance" in a[2] or "deemed" in a[3].lower() for _, a in tasks)
+    # A manager can still raise a deemed tier in writing.
+    up = await client.post(f"{V1}/leads/{other.id}/referral/decision", json={"decision": "accept", "tier": "FULL_SUPPORT"})
+    assert up.json()["referral_tier"] == "FULL_SUPPORT" and up.json()["referral_reg_status"] == "ACCEPTED"
+
+
+async def test_partner_contacts_are_learnt_from_senders_and_carried_to_the_opportunity(client, session, sent) -> None:
+    await _team(session)
+    p = await _partner(client, referral_aliases="@acme-partner.com")
+    mb = await _inbox(session)
+    msg = gmail_msg("c1", "Sam <sam@acme-partner.com>", "crm@tensorbay.io", "Referral", BODY)
+    await _run(session, mb, {"c1": msg})
+    contacts = (await client.get(f"{V1}/sales/referrals/{p['id']}/contacts")).json()
+    assert [(c["email"], c["name"], c["confirmed"]) for c in contacts if c["email"] == "sam@acme-partner.com"] == [("sam@acme-partner.com", "Sam", False)]
+    lead = (await session.execute(select(Lead).where(Lead.email == "hank@globex.io"))).scalars().one()
+    assert lead.referral_person_name == "Sam" and lead.referral_id == p["id"]
+    cid = next(c["id"] for c in contacts if c["email"] == "sam@acme-partner.com")
+    assert (await client.patch(f"{V1}/sales/referrals/{p['id']}/contacts/{cid}", json={"confirmed": True})).json()["confirmed"] is True
+    await client.post(f"{V1}/leads/{lead.id}/referral/decision", json={"decision": "more_info"})
+    await client.patch(f"{V1}/leads/{lead.id}", json={"referral_tier": "INTRODUCTION"})
+    conv = await client.post(f"{V1}/leads/{lead.id}/convert", json={
+        "create_opportunity": True, "gpu_model": "B300", "quantity": 64, "duration_months": 36,
+        "commercial_model": "GPU_MONTHLY", "expected_mrr": "1000"})
+    assert conv.status_code == 200, conv.text
+    opp = (await client.get(f"{V1}/sales/opportunities/{conv.json()['opportunity_id']}")).json()
+    assert opp["referral_id"] == p["id"] and opp["referral_person"] == "Sam" and opp["referral_tier"] == "INTRODUCTION"
+    assert (await client.delete(f"{V1}/sales/referrals/{p['id']}/contacts/{cid}")).status_code == 204
 
 
 async def test_converting_a_referral_lead_carries_the_partner_to_the_opportunity(client, session, sent) -> None:

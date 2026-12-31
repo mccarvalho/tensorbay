@@ -151,6 +151,70 @@ async def update_referral(
     return rep
 
 
+class ReferralContactRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    partner_id: str
+    name: str | None = None
+    email: str
+    confirmed: bool
+
+
+class ReferralContactUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=255)
+    confirmed: bool | None = None
+
+
+@router.get("/referrals/{rep_id}/contacts", response_model=list[ReferralContactRead])
+async def list_referral_contacts(
+    rep_id: str,
+    session: AsyncSession = Depends(get_session),
+    _: CurrentUser = Depends(require_permission(Permission.CUSTOMER_READ)),
+):
+    """The people at the partner who send indications (recognised from their emails and forms)."""
+    from neocloud.domains.leads.models import ReferralContact
+
+    await _referral(session, rep_id)
+    rows = await session.execute(select(ReferralContact).where(ReferralContact.partner_id == rep_id).order_by(ReferralContact.email))
+    return list(rows.scalars().all())
+
+
+@router.patch("/referrals/{rep_id}/contacts/{contact_id}", response_model=ReferralContactRead)
+async def update_referral_contact(
+    rep_id: str, contact_id: str, payload: ReferralContactUpdate,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(require_permission(Permission.CUSTOMER_WRITE)),
+):
+    from neocloud.domains.leads.models import ReferralContact
+
+    await _referral(session, rep_id)
+    row = await session.get(ReferralContact, contact_id)
+    if row is None or row.partner_id != rep_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Contact not found")
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        if value is not None:
+            setattr(row, key, value.strip() if isinstance(value, str) else value)
+    row.updated_by = user.subject
+    await session.flush()
+    await session.refresh(row)
+    return row
+
+
+@router.delete("/referrals/{rep_id}/contacts/{contact_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_referral_contact(
+    rep_id: str, contact_id: str,
+    session: AsyncSession = Depends(get_session),
+    _: CurrentUser = Depends(require_permission(Permission.CUSTOMER_WRITE)),
+):
+    from neocloud.domains.leads.models import ReferralContact
+
+    await _referral(session, rep_id)
+    row = await session.get(ReferralContact, contact_id)
+    if row is None or row.partner_id != rep_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Contact not found")
+    await session.delete(row)
+
+
 def _referral_partner(rep: SalesRep) -> dict[str, str | None]:
     return {"legal_name": rep.legal_name or rep.name, "company_form": rep.company_form, "jurisdiction": rep.jurisdiction,
             "registration_number": rep.registration_number, "registered_address": rep.registered_address,

@@ -29,7 +29,7 @@ interface Opportunity {
   expected_start: string | null; duration_months: number; commercial_model: string;
   expected_mrr: string | number; probability: number; sales_stage: SalesStage;
   account_owner: string | null; account_owner_email: string | null;
-  ae_id?: string | null; am_id?: string | null; referral_id?: string | null; price_per_gpu_hour?: string | number | null;
+  ae_id?: string | null; am_id?: string | null; referral_id?: string | null; referral_person?: string | null; referral_tier?: string | null; price_per_gpu_hour?: string | number | null;
   payment_status?: string; paid_amount?: string | number | null; paid_date?: string | null;
 }
 interface QuoteItem { id: string; sku_id: string; quantity: number; unit_price: string | number; discount_pct: string | number }
@@ -103,7 +103,7 @@ export default function OpportunityDetail() {
             <>
               <Link to={`/customers/${o.customer_id}`} className="text-cyan hover:underline">{customerName(o.customer_id)}</Link>
               {o.account_owner ? ` · owner ${o.account_owner}` : ''}
-              {o.ae_id ? ` · AE ${personName(o.ae_id)}` : ''}{o.am_id ? ` · AM ${personName(o.am_id)}` : ''}{o.referral_id ? ` · Referral ${personName(o.referral_id)}` : ''}
+              {o.ae_id ? ` · AE ${personName(o.ae_id)}` : ''}{o.am_id ? ` · AM ${personName(o.am_id)}` : ''}{o.referral_id ? ` · Referral ${personName(o.referral_id)}${o.referral_person ? ` (${o.referral_person})` : ''}${o.referral_tier ? ` · ${o.referral_tier === 'FULL_SUPPORT' ? 'Full Support 5%' : 'Introduction 3%'}` : ''}` : ''}
             </>
           }
         />

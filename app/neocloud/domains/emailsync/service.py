@@ -222,6 +222,24 @@ async def run_sync_once(session: AsyncSession, settings: Settings) -> dict[str, 
     return out
 
 
+async def run_referral_sweep(session: AsyncSession, settings: Settings) -> None:
+    """Deemed Acceptance of partner Registrations left unanswered, and the warning before it."""
+    from neocloud.domains.leads import referral_registration
+
+    try:
+        tasks = await referral_registration.sweep(session, settings)
+        await session.commit()
+    except Exception as exc:  # noqa: BLE001 - never stops the mail loop
+        logger.warning("referral_sweep_failed", error=str(exc))
+        await session.rollback()
+        return
+    for fn, args in tasks:
+        try:
+            await asyncio.to_thread(fn, *args)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("referral_sweep_mail_failed", error=str(exc))
+
+
 async def run_forever(settings: Settings) -> None:
     """Background loop started with the API. A Postgres advisory lock means only
     one ECS task runs a cycle at a time; duplicates are harmless anyway because
@@ -243,6 +261,7 @@ async def run_forever(settings: Settings) -> None:
                 if locked:
                     try:
                         await run_sync_once(session, settings)
+                        await run_referral_sweep(session, settings)
                     finally:
                         if session.bind.dialect.name == "postgresql":
                             await session.execute(text("SELECT pg_advisory_unlock(727401)"))

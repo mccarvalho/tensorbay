@@ -47,6 +47,7 @@ class OpportunityBase(BaseModel):
     ae_id: str | None = Field(default=None, max_length=36)
     am_id: str | None = Field(default=None, max_length=36)
     referral_id: str | None = Field(default=None, max_length=36)
+    referral_person: str | None = Field(default=None, max_length=255)
     price_per_gpu_hour: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=4)
     payment_status: Literal["UNPAID", "PARTIAL", "PAID"] | None = None
     paid_amount: Decimal | None = Field(default=None, ge=0)
@@ -96,6 +97,7 @@ class OpportunityUpdate(BaseModel):
     ae_id: str | None = Field(default=None, max_length=36)
     am_id: str | None = Field(default=None, max_length=36)
     referral_id: str | None = Field(default=None, max_length=36)
+    referral_person: str | None = Field(default=None, max_length=255)
     price_per_gpu_hour: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=4)
     payment_status: Literal["UNPAID", "PARTIAL", "PAID"] | None = None
     paid_amount: Decimal | None = Field(default=None, ge=0)
@@ -115,6 +117,8 @@ class InventoryLane(BaseModel):
 
 
 class OpportunityRead(OpportunityBase):
+    # The fee tier TensorBay confirmed for the partner (set from the lead; read-only here).
+    referral_tier: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
     id: str

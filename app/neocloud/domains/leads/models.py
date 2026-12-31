@@ -9,7 +9,7 @@ a Customer (+ optional Opportunity) or disqualified.
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import false, JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import false, true, JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from neocloud.db.base import AuditMixin, Base, UUIDMixin
@@ -81,6 +81,19 @@ class Lead(Base, UUIDMixin, AuditMixin):
     referral_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     referral_registered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     referral_pending: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    # Who at the partner made the indication, and the Registration (Schedule A of the Referral Agreement):
+    # its answers, where it stands, the 10 business-day clock and the fee tier.
+    referral_person_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    referral_person_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    referral_registration: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    referral_reg_status: Mapped[str | None] = mapped_column(String(24), nullable=True, index=True)
+    referral_complete_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    referral_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    referral_alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    referral_decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    referral_protection_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    referral_tier_proposed: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    referral_tier: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
     # Everything the website sent, verbatim (incl. unknown extra fields).
     raw_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -100,3 +113,15 @@ class LeadEmail(Base, UUIDMixin, AuditMixin):
     subject: Mapped[str] = mapped_column(String(500), nullable=False)
     body_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class ReferralContact(Base, UUIDMixin, AuditMixin):
+    """A person at a referral partner who sends indications (the partner is a FINDER ``SalesRep``)."""
+
+    __tablename__ = "referral_contacts"
+
+    partner_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    # False until a manager confirms a sender that was only recognised by the partner's domain or code.
+    confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())

@@ -2,9 +2,9 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Literal, Any
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field, field_validator
 
 from neocloud.domains.leads.models import LeadStatus
 
@@ -107,6 +107,16 @@ class LeadRead(BaseModel):
     referral_id: str | None = None
     referral_registered_at: datetime | None = None
     referral_pending: bool = False
+    referral_person_name: str | None = None
+    referral_person_email: str | None = None
+    referral_registration: dict | None = None
+    referral_reg_status: str | None = None
+    referral_complete_at: datetime | None = None
+    referral_due_at: datetime | None = None
+    referral_decided_at: datetime | None = None
+    referral_protection_until: datetime | None = None
+    referral_tier_proposed: str | None = None
+    referral_tier: str | None = None
     duplicate_of_id: str | None
     disqualified_reason: str | None
     notes: str | None
@@ -114,6 +124,16 @@ class LeadRead(BaseModel):
     converted_opportunity_id: str | None
     created_at: datetime
     updated_at: datetime
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def referral_missing(self) -> list[str]:
+        """What the partner's Registration still lacks (Schedule A)."""
+        if self.referral_reg_status in (None, "ACCEPTED", "DECLINED", "DEEMED_ACCEPTED"):
+            return []
+        from neocloud.domains.leads.referral_registration import missing
+
+        return missing(self.referral_registration)
 
 
 class LeadUpdate(BaseModel):
@@ -127,6 +147,8 @@ class LeadUpdate(BaseModel):
     # partner, so the next emails from that address are recognised.
     referral_id: str | None = None
     remember_sender: bool = False
+    # Managers: the fee tier TensorBay confirms in writing (e.g. at the first payment, Clause 4.1(d)).
+    referral_tier: Literal["INTRODUCTION", "FULL_SUPPORT"] | None = None
     # Contact and request details (corrections after a call or an email).
     name: str | None = Field(default=None, min_length=1, max_length=255)
     email: EmailStr | None = None
@@ -155,6 +177,14 @@ class LeadConvert(BaseModel):
     duration_months: int | None = Field(default=None, gt=0)
     commercial_model: str | None = Field(default=None, max_length=64)
     expected_mrr: Decimal | None = Field(default=None, ge=0)
+
+
+class ReferralDecision(BaseModel):
+    """TensorBay's answer to a partner Registration (Clause 3.2)."""
+
+    decision: Literal["accept", "decline", "more_info"]
+    tier: Literal["INTRODUCTION", "FULL_SUPPORT"] | None = None
+    note: str | None = Field(default=None, max_length=2000)
 
 
 class LeadConvertResult(BaseModel):

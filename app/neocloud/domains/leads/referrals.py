@@ -29,8 +29,9 @@ from neocloud.core.mail import ses_source
 from neocloud.domains.customers.models import Activity, ActivityType, Contact, Customer
 from neocloud.domains.economics.models import RepStatus, RepType, SalesRep
 from neocloud.domains.leads import emails as lead_emails
+from neocloud.domains.leads import referral_registration as reg
 from neocloud.domains.leads import service as lead_service
-from neocloud.domains.leads.models import OPEN_STATUSES, Lead, LeadStatus
+from neocloud.domains.leads.models import OPEN_STATUSES, Lead, LeadStatus, ReferralContact
 from neocloud.domains.leads.parsing import clean, parse_gpu_count, split_region
 
 logger = get_logger(__name__)
@@ -67,7 +68,7 @@ _LABELS: dict[str, tuple[str, ...]] = {
     "notes": ("notes", "note", "message", "comments", "observações", "observacoes", "details", "detalhes"),
 }
 _LABEL_TO_FIELD = {label: key for key, labels in _LABELS.items() for label in labels}
-_LINE_RE = re.compile(r"^\s*[-*•]?\s*([A-Za-zÀ-ÿ\- /]{2,30}?)\s*[:：]\s*(.+?)\s*$")
+_LINE_RE = re.compile(r"^\s*[-*•]?\s*([A-Za-zÀ-ÿ\-()/ ]{2,40}?)\s*[:：]\s*(.+?)\s*$")
 
 
 # --------------------------------------------------------------------------- #
@@ -118,31 +119,57 @@ async def active_partners(session: AsyncSession) -> list[SalesRep]:
         SalesRep.type == RepType.FINDER, SalesRep.status == RepStatus.ACTIVE))).scalars().all())
 
 
-async def identify_partner(session: AsyncSession, candidates: list[str], text: str, *, trusted: bool = True) -> SalesRep | None:
-    """The partner a message comes from. ``candidates`` are the sender addresses (the forwarded sender when a
+async def identify(session: AsyncSession, candidates: list[str], text: str, *, trusted: bool = True) -> tuple[SalesRep | None, str | None]:
+    """The partner a message comes from, and how it was recognised: ``code``, ``address`` (a registered address or
+    contact) or ``domain`` (only the company domain: the person still has to be confirmed). ``candidates`` are the sender addresses (the forwarded sender when a
     teammate forwards). Order: the partner code in the text, the exact address, then the company domain
     (only when exactly one partner owns it). An untrusted sender (failed DKIM/DMARC) is matched by code only."""
     reps = await active_partners(session)
+    cands = [c.strip().lower() for c in candidates if c]
+    if trusted:
+        known = {r.id: r for r in reps}
+        for cand in cands:
+            for rep in reps:
+                if cand in _identities(rep)[0]:
+                    return rep, "address"
+            contact = (await session.execute(select(ReferralContact).where(
+                func.lower(ReferralContact.email) == cand, ReferralContact.confirmed.is_(True)))).scalars().first()
+            if contact is not None and contact.partner_id in known:
+                return known[contact.partner_id], "address"
     m = CODE_RE.search(text.upper())
     if m:
         for rep in reps:
             if rep.referral_code and rep.referral_code.upper() == m.group(0):
-                return rep
+                return rep, "code"
     if not trusted:
-        return None
-    cands = [c.strip().lower() for c in candidates if c]
-    for cand in cands:
-        for rep in reps:
-            if cand in _identities(rep)[0]:
-                return rep
+        return None, None
     for cand in cands:
         dom = _domain(cand)
         if not dom or dom in FREE_MAIL:
             continue
         owners = [rep for rep in reps if dom in _identities(rep)[1]]
         if len(owners) == 1:
-            return owners[0]
-    return None
+            return owners[0], "domain"
+    return None, None
+
+
+async def identify_partner(session: AsyncSession, candidates: list[str], text: str, *, trusted: bool = True) -> SalesRep | None:
+    return (await identify(session, candidates, text, trusted=trusted))[0]
+
+
+async def register_contact(session: AsyncSession, partner: SalesRep, name: str | None, email: str | None, *,
+                           confirmed: bool, actor: str) -> None:
+    """The person who sent an indication becomes a contact of the partner (to be confirmed when only the domain matched)."""
+    email = (email or "").strip().lower()
+    if not email:
+        return
+    row = (await session.execute(select(ReferralContact).where(
+        ReferralContact.partner_id == partner.id, func.lower(ReferralContact.email) == email))).scalars().first()
+    if row is None:
+        session.add(ReferralContact(partner_id=partner.id, name=clean(name), email=email, confirmed=confirmed,
+                                    created_by=actor, updated_by=actor))
+    elif not row.name and name:
+        row.name = clean(name)
 
 
 # --------------------------------------------------------------------------- #
@@ -160,6 +187,7 @@ class Referred:
     country: str | None = None
     notes: str | None = None
     labeled: bool = False  # at least one "Label: value" line was found
+    reg: dict[str, str] = field(default_factory=dict)  # the Schedule A answers found in the message
 
 
 def parse_referral_text(subject: str, body: str, *, exclude: set[str], extra_addrs: list[str] | None = None) -> Referred:
@@ -167,14 +195,19 @@ def parse_referral_text(subject: str, body: str, *, exclude: set[str], extra_add
     message (or in a forwarded header) is the contact when no email is labelled."""
     ref = Referred()
     found: dict[str, str] = {}
+    answers: dict[str, str] = {}
     for line in (body or "").replace("\r", "").split("\n"):
         m = _LINE_RE.match(line)
         if not m:
             continue
-        key = _LABEL_TO_FIELD.get(m.group(1).strip().lower())
+        label = m.group(1).strip().lower()
+        key = _LABEL_TO_FIELD.get(label)
         if key and key not in found:
             found[key] = m.group(2).strip()
-    ref.labeled = bool(found)
+        akey = reg.LABEL_TO_KEY.get(label)
+        if akey and akey not in answers:
+            answers[akey] = m.group(2).strip()
+    ref.labeled = bool(found or answers)
 
     banned = {a.lower() for a in exclude}
     if found.get("email"):
@@ -200,6 +233,14 @@ def parse_referral_text(subject: str, body: str, *, exclude: set[str], extra_add
     if ref.region and not ref.country:
         ref.region, ref.country = split_region(ref.region)
     ref.notes = clean(found.get("notes"))
+    # Schedule A: what the partner labelled, completed from what was read above.
+    answers.setdefault("buyer_legal_name", ref.company or "")
+    answers.setdefault("gpu_model", ref.gpu_model or "")
+    answers.setdefault("gpu_count", str(ref.gpu_count) if ref.gpu_count else "")
+    answers.setdefault("region", ref.region or "")
+    if found.get("country"):
+        answers.setdefault("buyer_country", found["country"])
+    ref.reg = reg.clean_registration(answers)
     return ref
 
 
@@ -241,7 +282,7 @@ def send_plain(settings: Settings, to: list[str], subject: str, text: str) -> No
         logger.warning("referral_mail_failed", error=str(exc))
 
 
-def _managers(settings: Settings) -> list[str]:
+def managers(settings: Settings) -> list[str]:
     return [e.strip() for e in settings.lead_alert_emails.split(",") if e.strip()]
 
 
@@ -315,10 +356,27 @@ def _summary(referred: Referred) -> str:
     return referred.company or referred.contact_name or referred.email or "your contact"
 
 
+def form_url(settings: Settings, partner: SalesRep | None) -> str:
+    base = settings.app_base_url.rstrip("/")
+    return f"{base}/refer/{partner.referral_code}" if partner is not None and partner.referral_code else f"{base}/refer"
+
+
+def registration_reply(settings: Settings, lead: Lead, partner: SalesRep | None, event: str) -> tuple[str, str] | None:
+    """The mail about the state of the Registration after new answers: what is missing, or that it is complete."""
+    ref = reference_for(lead)
+    name = lead.referral_person_name or (partner.name if partner else None)
+    if lead.referral_reg_status == reg.INCOMPLETE or (event == "incomplete" and lead.referral_reg_status == reg.MORE_INFO):
+        return reg.incomplete_reply(name, ref, reg.missing(lead.referral_registration), form_url(settings, partner))
+    if event == "complete":
+        return reg.complete_reply(name, ref, lead.referral_due_at)  # type: ignore[arg-type]
+    return None
+
+
 async def create_or_attach(
     session: AsyncSession, settings: Settings, *, partner: SalesRep | None, referred: Referred, source: str,
     registered_at: datetime, submission_id: str, actor: str, sender: str | None, reply_to: str | None,
     mail: MailMeta | None = None, partner_label: str | None = None, message: str | None = None,
+    person_name: str | None = None, person_email: str | None = None, person_confirmed: bool = False,
 ) -> Outcome:
     """One lead for the referred contact; see the module docstring for the rules."""
     email = (referred.email or "").strip().lower()
@@ -329,14 +387,24 @@ async def create_or_attach(
 
     out = Outcome("created")
     when = registered_at
+    if partner is not None and (person_email or sender):
+        await register_contact(session, partner, person_name, person_email or sender, confirmed=person_confirmed, actor=actor)
 
     def reply(kind: str, ref: str) -> None:
         if reply_to:
             subject, text = partner_reply_text(kind, partner.name if partner else None, _summary(referred), ref, when)
             out.tasks.append((send_plain, (settings, [reply_to], subject, text)))
 
+    def reply_registration(lead: Lead, event: str, fallback: str) -> None:
+        """One mail to the partner: the state of the Registration when it needs attention, else the plain thanks."""
+        msg = registration_reply(settings, lead, partner, event) if reply_to else None
+        if msg is not None:
+            out.tasks.append((send_plain, (settings, [reply_to], msg[0], msg[1])))
+        else:
+            reply(fallback, out.reference or "")
+
     def tell_managers(subject: str, text: str) -> None:
-        out.tasks.append((send_plain, (settings, _managers(settings), subject, text)))
+        out.tasks.append((send_plain, (settings, managers(settings), subject, text)))
 
     # 1. The company or contact is already a customer: nothing new to create, the managers decide.
     customer = await _existing_customer(session, email, referred.company)
@@ -368,8 +436,12 @@ async def create_or_attach(
             lead.notes = ((lead.notes + "\n\n") if lead.notes else "") + f"[{when:%Y-%m-%d}] Referral from {label}: {message or '-'}"
         if partner is not None and lead.referral_id is None:
             lead.referral_id, lead.referral_registered_at, lead.referral_pending = partner.id, when, False
+            lead.referral_person_name, lead.referral_person_email = clean(person_name), person_email or sender
         elif partner is not None and lead.referral_id != partner.id:
             out.conflict = True
+        event = "unchanged"
+        if lead.referral_id == (partner.id if partner else None):
+            event = reg.apply_answers(lead, referred.reg, when)
         if out.conflict or partner is None:
             tell_managers(f"[Referral] Confirm the partner for lead {lead.name}",
                           f"{label} referred {lead.name} ({lead.email}), who is already an open lead"
@@ -377,7 +449,7 @@ async def create_or_attach(
                           + f". The first registration keeps the credit. Review it on the Leads page. Reference {out.reference}.")
         lead.updated_by = actor
         await session.flush()
-        reply("created" if partner is not None else "pending", out.reference)
+        reply_registration(lead, event, "created" if partner is not None else "pending")
         return out
 
     # 3. A new lead, handed to the next account manager in turn.
@@ -390,10 +462,12 @@ async def create_or_attach(
         submitted_at=when, status=LeadStatus.NEW, assigned_rep_id=assignee.id if assignee else None,
         needs_review=referred.company is None, referral_id=partner.id if partner else None,
         referral_registered_at=when, referral_pending=partner is None,
+        referral_person_name=clean(person_name), referral_person_email=(person_email or sender),
         raw_payload={"referral_sender": sender, "phone": referred.phone, "partner_label": partner_label},
         created_by=actor, updated_by=actor)
     session.add(lead)
     await session.flush()
+    event = reg.apply_answers(lead, referred.reg, when)
     if mail is not None:
         await lead_emails.add_email(session, lead, message_id=mail.message_id, direction=mail.direction,
                                     from_addr=mail.from_addr, subject=mail.subject, body_text=mail.body_text,
@@ -415,7 +489,7 @@ async def create_or_attach(
                       f"A referral from {label} could not be matched to a registered partner. The lead was created and "
                       f"assigned to {assignee.name if assignee else 'nobody'}; pick the partner on the Leads page "
                       f"(filter: Referral to confirm). Reference {out.reference}.")
-    reply("created" if partner is not None else "pending", out.reference)
+    reply_registration(lead, event, "created" if partner is not None else "pending")
     return out
 
 
@@ -430,8 +504,9 @@ async def process_referral_email(session: AsyncSession, settings: Settings, emai
     text = f"{email.subject}\n{email.body_text}"
     internal_sender = is_internal(email.from_addr, internal)
     actor = f"referral-mail:{mailbox.address}"
+    from_name = getattr(email, "from_name", "") or ""
 
-    # A reply to our acknowledgement carries the reference: it goes to that lead.
+    # A reply to our mail carries the reference: it goes to that lead, and any answers in it complete the Registration.
     m = LEAD_REF_RE.search(text.upper())
     if m:
         lead = (await session.execute(select(Lead).where(Lead.id.like(m.group(1).lower() + "%")))).scalars().first()
@@ -440,10 +515,21 @@ async def process_referral_email(session: AsyncSession, settings: Settings, emai
                 session, lead, message_id=email.message_id, direction="OUT" if internal_sender else "IN",
                 from_addr=email.from_addr, subject=email.subject, body_text=email.body_text or None,
                 sent_at=email.sent_at, actor=actor)
+            if added and not internal_sender and lead.referral_reg_status is not None:
+                answers = parse_referral_text(email.subject, email.body_text, exclude={email.from_addr.lower()}).reg
+                # Only what the partner labelled in this reply: the buyer's own name/region are already on file.
+                labelled = {k: v for k, v in answers.items() if k in reg.LABEL_TO_KEY.values()}
+                if labelled:
+                    event = reg.apply_answers(lead, labelled, email.sent_at)
+                    partner = await session.get(SalesRep, lead.referral_id) if lead.referral_id else None
+                    msg = registration_reply(settings, lead, partner, event) if email.auth_pass and should_auto_reply(
+                        email.from_addr, email.subject, internal) else None
+                    if msg is not None:
+                        await asyncio.to_thread(send_plain, settings, [email.from_addr], msg[0], msg[1])
             return int(added)
 
     candidates = [a for a in email.forwarded_addrs if not is_internal(a, internal)] if internal_sender else [email.from_addr]
-    partner = await identify_partner(session, candidates, text, trusted=email.auth_pass)
+    partner, how = await identify(session, candidates, text, trusted=email.auth_pass)
     exclude = {mailbox.address.lower(), email.from_addr.lower(), *(a.lower() for a in email.participants if is_internal(a, internal))}
     if partner is not None:
         exclude |= _identities(partner)[0]
@@ -459,6 +545,8 @@ async def process_referral_email(session: AsyncSession, settings: Settings, emai
         submission_id=f"ref-email:{email.message_id}", actor=actor, sender=email.from_addr, reply_to=reply_to,
         mail=MailMeta(email.message_id, "OUT" if internal_sender else "IN", email.from_addr, email.subject,
                       email.body_text or None, email.sent_at),
-        message=(email.body_text or "")[:3000])
+        message=(email.body_text or "")[:3000],
+        person_name=None if internal_sender else (from_name or None), person_email=None if internal_sender else email.from_addr,
+        person_confirmed=how in ("address",))
     await asyncio.to_thread(out.deliver)
     return int(out.status in ("created", "attached"))

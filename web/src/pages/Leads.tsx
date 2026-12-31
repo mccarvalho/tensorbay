@@ -24,6 +24,24 @@ import {
 } from '../components/ui';
 import { fmtDateTime } from '../dates';
 
+type RegStatus = 'INCOMPLETE' | 'PENDING' | 'MORE_INFO' | 'ACCEPTED' | 'DECLINED' | 'DEEMED_ACCEPTED';
+type Tier = 'INTRODUCTION' | 'FULL_SUPPORT';
+const REG_TONE: Record<RegStatus, BadgeTone> = {
+  INCOMPLETE: 'warning', PENDING: 'cyan', MORE_INFO: 'grape', ACCEPTED: 'success', DECLINED: 'neutral', DEEMED_ACCEPTED: 'success',
+};
+const REG_LABEL: Record<RegStatus, string> = {
+  INCOMPLETE: 'registration incomplete', PENDING: 'answer due', MORE_INFO: 'more info requested', ACCEPTED: 'accepted',
+  DECLINED: 'declined', DEEMED_ACCEPTED: 'deemed accepted',
+};
+const TIER_LABEL: Record<Tier, string> = { INTRODUCTION: 'Introduction (3%)', FULL_SUPPORT: 'Full Support (5%)' };
+const SCHEDULE_A: Array<[string, string]> = [
+  ['buyer_legal_name', 'Buyer legal name'], ['buyer_country', 'Country of incorporation'], ['buyer_registration_number', 'Registration number'],
+  ['ultimate_owners', 'Ultimate owner(s)'], ['decision_makers', 'Decision-makers'], ['gpu_model', 'GPU model'], ['gpu_count', 'GPUs / nodes'],
+  ['term_months', 'Term (months)'], ['region', 'Region'], ['expected_start', 'Expected start'], ['intended_use', 'Intended use and end users'],
+  ['discussion_status', 'Status of discussions'], ['tier_proposed', 'Fee tier proposed'], ['relationship', 'Relationship with the buyer'],
+  ['confirmation', 'Partner confirmation'],
+];
+
 type LeadStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'CONVERTED' | 'DISQUALIFIED';
 
 interface Lead {
@@ -48,6 +66,16 @@ interface Lead {
   referral_id: string | null;
   referral_pending: boolean;
   referral_registered_at: string | null;
+  referral_person_name: string | null;
+  referral_person_email: string | null;
+  referral_registration: Record<string, string> | null;
+  referral_reg_status: RegStatus | null;
+  referral_due_at: string | null;
+  referral_decided_at: string | null;
+  referral_protection_until: string | null;
+  referral_tier_proposed: Tier | null;
+  referral_tier: Tier | null;
+  referral_missing: string[];
   duplicate_of_id: string | null;
   disqualified_reason: string | null;
   notes: string | null;
@@ -134,7 +162,8 @@ export default function Leads() {
           <span className="font-medium text-white">{l.name}</span>
           <span className="text-xs text-grape-soft">{l.company ? `${l.company} · ` : ''}{l.email}</span>
           {l.referral_pending ? <span className="mt-0.5"><Badge tone="warning">referral: confirm partner</Badge></span>
-            : l.referral_id ? <span className="mt-0.5"><Badge tone="cyan">referral · {repName[l.referral_id] ?? 'partner'}</Badge></span> : null}
+            : l.referral_id ? <span className="mt-0.5 flex flex-wrap gap-1"><Badge tone="cyan">referral · {repName[l.referral_id] ?? 'partner'}</Badge>
+              {l.referral_reg_status && <Badge tone={REG_TONE[l.referral_reg_status]}>{REG_LABEL[l.referral_reg_status]}</Badge>}</span> : null}
         </div>
       ),
     },
@@ -455,6 +484,18 @@ function LeadModal({
     onError: (e) => toast.error(errMessage(e, 'Could not disqualify lead')),
   });
 
+  const decide = useMutation({
+    mutationFn: (v: { decision: 'accept' | 'decline' | 'more_info'; tier?: Tier; note?: string }) =>
+      api.post<Lead>(`/v1/leads/${lead.id}/referral/decision`, v),
+    onSuccess: () => { onChanged(); toast.success('Registration updated. The partner was told by email.'); },
+    onError: (e) => toast.error(errMessage(e, 'Could not update the registration')),
+  });
+  function ask(decision: 'decline' | 'more_info') {
+    const note = prompt(decision === 'decline' ? 'Reason for declining (sent to the partner, optional):' : 'What do you need from the partner? (sent by email)');
+    if (note === null) return;
+    decide.mutate({ decision, note: note.trim() || undefined });
+  }
+
   const remove = useMutation({
     mutationFn: () => api.del(`/v1/leads/${lead.id}`),
     onSuccess: () => { toast.success('Lead deleted'); onChanged(); onClose(); },
@@ -507,6 +548,53 @@ function LeadModal({
                 <input type="checkbox" checked={rememberSender} onChange={(e) => setRememberSender(e.target.checked)} />
                 Remember the sender of this email for this partner
               </label>
+            </div>
+          )}
+
+          {lead.referral_reg_status && (
+            <div className="rounded-xl border border-white/5 bg-white/5 p-3" data-testid="lead-registration">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="label">Partner registration</span>
+                <Badge tone={REG_TONE[lead.referral_reg_status]}>{REG_LABEL[lead.referral_reg_status]}</Badge>
+                {lead.referral_tier && <Badge tone="success">{TIER_LABEL[lead.referral_tier]}</Badge>}
+              </div>
+              <div className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 text-xs text-grape-soft sm:grid-cols-2">
+                <span>Made by: <span className="text-white">{lead.referral_person_name || lead.referral_person_email || '—'}</span>{lead.referral_person_email && lead.referral_person_name ? ` <${lead.referral_person_email}>` : ''}</span>
+                {lead.referral_tier_proposed && <span>Tier proposed: <span className="text-white">{TIER_LABEL[lead.referral_tier_proposed]}</span></span>}
+                {lead.referral_due_at && <span>Answer due: <span className="text-white" data-testid="lead-reg-due">{fmtDateTime(lead.referral_due_at)}</span> (silence = accepted at 3%)</span>}
+                {lead.referral_protection_until && <span>Protected until: <span className="text-white">{fmtDateTime(lead.referral_protection_until)}</span></span>}
+              </div>
+              {lead.referral_missing.length > 0 && (
+                <p className="mt-2 text-xs text-flamingo">Missing from the registration: {lead.referral_missing.join('; ')}</p>
+              )}
+              {lead.referral_registration && (
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-xs text-cyan">Schedule A answers</summary>
+                  <dl className="mt-2 grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
+                    {SCHEDULE_A.filter(([k]) => lead.referral_registration?.[k]).map(([k, label]) => (
+                      <div key={k}><dt className="text-grape-soft">{label}</dt><dd className="whitespace-pre-wrap text-white">{lead.referral_registration?.[k]}</dd></div>
+                    ))}
+                  </dl>
+                </details>
+              )}
+              {canWrite && !closed && !['DECLINED'].includes(lead.referral_reg_status) && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {lead.referral_reg_status !== 'INCOMPLETE' && lead.referral_reg_status !== 'ACCEPTED' && (
+                    <button type="button" className="btn-primary px-3 py-1 text-xs" data-testid="reg-accept-3" disabled={decide.isPending}
+                      onClick={() => decide.mutate({ decision: 'accept', tier: 'INTRODUCTION' })}>Accept · Introduction 3%</button>
+                  )}
+                  {manager && lead.referral_reg_status !== 'INCOMPLETE' && lead.referral_tier !== 'FULL_SUPPORT' && (
+                    <button type="button" className="btn-primary px-3 py-1 text-xs" data-testid="reg-accept-5" disabled={decide.isPending}
+                      onClick={() => decide.mutate({ decision: 'accept', tier: 'FULL_SUPPORT' })}>Accept · Full Support 5%</button>
+                  )}
+                  {!['ACCEPTED', 'DEEMED_ACCEPTED'].includes(lead.referral_reg_status) && (
+                    <>
+                      <button type="button" className="btn-ghost px-3 py-1 text-xs" data-testid="reg-more" disabled={decide.isPending} onClick={() => ask('more_info')}>Ask for more information</button>
+                      <button type="button" className="btn-ghost px-3 py-1 text-xs text-flamingo" data-testid="reg-decline" disabled={decide.isPending} onClick={() => ask('decline')}>Decline</button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

@@ -53,7 +53,7 @@ export default function Referrals() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <SectionHeader eyebrow="COMMERCIAL · REFERRALS" title="Referral partners"
-          description="Partners who bring deals. The agreement is the standard TensorBay form: a flat 3% of the Net Collected Revenue of the first Closed Contract referred." />
+          description="Partners who bring deals. Each registered buyer earns the partner 3% (Introduction) or 5% (Full Support) of the net amounts collected, for up to 24 months, under the TensorBay Referral Agreement." />
         {canWrite && <button type="button" className="btn-primary" data-testid="new-referral-btn" onClick={() => setEditing('new')}>+ New referral</button>}
       </div>
       {q.isLoading ? <Spinner /> : q.isError ? <ErrorState error={q.error} /> : (
@@ -62,6 +62,43 @@ export default function Referrals() {
       )}
       {editing && <ReferralModal referral={editing === 'new' ? null : editing} onClose={() => setEditing(null)}
         onSaved={() => { setEditing(null); qc.invalidateQueries({ queryKey: ['referrals'] }); qc.invalidateQueries({ queryKey: ['sales-people'] }); }} />}
+    </div>
+  );
+}
+
+interface PartnerContact { id: string; name: string | null; email: string; confirmed: boolean }
+
+function PartnerContacts({ partnerId }: { partnerId: string }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ['referral-contacts', partnerId], queryFn: () => api.get<PartnerContact[]>(`/v1/sales/referrals/${partnerId}/contacts`) });
+  const refresh = () => qc.invalidateQueries({ queryKey: ['referral-contacts', partnerId] });
+  const confirm = useMutation({
+    mutationFn: (id: string) => api.patch(`/v1/sales/referrals/${partnerId}/contacts/${id}`, { confirmed: true }),
+    onSuccess: refresh, onError: (e) => toast.error(errMessage(e, 'Could not confirm the contact')),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api.del(`/v1/sales/referrals/${partnerId}/contacts/${id}`),
+    onSuccess: refresh, onError: (e) => toast.error(errMessage(e, 'Could not remove the contact')),
+  });
+  const rows = q.data ?? [];
+  return (
+    <div className="sm:col-span-2" data-testid="partner-contacts">
+      <span className="eyebrow">PEOPLE WHO SEND INDICATIONS</span>
+      {rows.length === 0 ? <p className="mt-1 text-xs text-grape-soft">Nobody yet. People are added when they send an email or fill the form.</p> : (
+        <ul className="mt-2 flex flex-col gap-1">
+          {rows.map((c) => (
+            <li key={c.id} className="flex items-center justify-between gap-2 text-sm">
+              <span><span className="text-white">{c.name || c.email}</span>{c.name ? <span className="text-xs text-grape-soft"> · {c.email}</span> : null}
+                {!c.confirmed && <span className="ml-2"><Badge tone="warning">to confirm</Badge></span>}</span>
+              <span className="flex gap-2">
+                {!c.confirmed && <button type="button" className="btn-ghost px-2 py-0.5 text-xs" onClick={() => confirm.mutate(c.id)}>Confirm</button>}
+                <button type="button" className="btn-ghost px-2 py-0.5 text-xs text-flamingo" onClick={() => remove.mutate(c.id)}>Remove</button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -96,6 +133,7 @@ function ReferralModal({ referral, onClose, onSaved }: { referral: Referral | nu
           <div className="sm:col-span-2"><span className="eyebrow">INDICATIONS BY EMAIL OR FORM</span></div>
           {referral?.referral_code && <div className="sm:col-span-2 text-xs text-grape-soft">Partner code: <code className="select-all text-cyan">{referral.referral_code}</code>. It identifies this partner when it is in the subject of an email, and in the private form link.</div>}
           {field('referral_aliases', 'Other sender addresses or domains', true, 'ana@gmail.com @partner-group.com')}
+          {referral && <PartnerContacts partnerId={referral.id} />}
           <div className="sm:col-span-2"><label className="label" htmlFor="rf_notes">Notes</label><textarea id="rf_notes" className="input" rows={2} value={f.notes} onChange={set('notes')} /></div>
         </div>
         <div className="flex justify-end gap-3">

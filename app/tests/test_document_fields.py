@@ -148,3 +148,30 @@ async def test_msa_date_is_set_when_the_deal_is_signed(client: AsyncClient):
     assert signed["msa_date"] == date.today().isoformat()
     edited = (await client.patch(f"{V1}/sales/opportunities/{opp['id']}", json={"msa_date": "2027-01-15"})).json()
     assert edited["msa_date"] == "2027-01-15"
+
+
+def test_tensorbay_always_signs_as_the_ceo_in_every_form():
+    from neocloud.domains.documents import signatory
+
+    d = docx.Document()
+    d.add_paragraph("represented by its Chief Operating Officer, Bruno da Cruz Ramos (“TensorBay”). Send the Registration to crm@tensorbay.io.")
+    t = d.add_table(rows=1, cols=2)
+    t.rows[0].cells[0].text = ("TENSORBAY TECHNOLOGY, LLC\nSignature:  ______\nName: Bruno da Cruz Ramos\n"
+                               "Title: Chief Operating Officer\nEmail: crm@tensorbay.io")
+    t.rows[0].cells[1].text = "ACME\nSignature:  ______\nName:  ______\nEmail:  ______"
+    signatory.apply(d)
+    text = _all_text_doc(d)
+    assert "Bruno" not in text and "Chief Operating Officer" not in text
+    assert "represented by its Chief Executive Officer, Mauricio Cesar de Carvalho" in text
+    assert "Name: Mauricio Cesar de Carvalho" in text and "Title: Chief Executive Officer" in text
+    assert "Email: mcarvalho@tensorbay.io" in text  # the signature block
+    assert "Send the Registration to crm@tensorbay.io" in text  # where partners register stays
+
+
+def _all_text_doc(d) -> str:
+    out = [p.text for p in d.paragraphs]
+    for t in d.tables:
+        for r in t.rows:
+            for c in r.cells:
+                out.append(c.text)
+    return "\n".join(out)

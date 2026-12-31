@@ -14,7 +14,7 @@ from typing import Any
 
 import docx
 
-from neocloud.domains.documents import gpu_specs, render
+from neocloud.domains.documents import gpu_specs, render, signatory
 
 PAYMENT_STRUCTURE = {
     "A": "A. Monthly installments",
@@ -309,6 +309,7 @@ def fill_msa(template: bytes, ctx: dict[str, Any], per_node_spec: str | None, no
     pairs += [("Order Form No. __________", f"Order Form No. {_of_ref(ctx)}"), ("Order Form No. ______", f"Order Form No. {_of_ref(ctx)}")]
     render.replace_everywhere(doc, pairs)
     _fill_schedule_a(doc, ctx, per_node_spec, notes)
+    signatory.apply(doc)
     return render.docx_bytes(doc)
 
 
@@ -328,6 +329,7 @@ def fill_order_form(template: bytes, ctx: dict[str, Any], per_node_spec: str | N
         ("Order Form accepted for Customer", f"Order Form accepted for {name}"),
     ])
     _fill_schedule_a(doc, ctx, per_node_spec, notes)
+    signatory.apply(doc)
     return render.docx_bytes(doc)
 
 
@@ -400,6 +402,7 @@ def fill_escrow(template: bytes, ctx: dict[str, Any], notes: str | None) -> byte
             render.fill_blank(cust_cell.paragraphs, "Name:", party["signatory"])
         if party["title"]:
             render.fill_blank(cust_cell.paragraphs, "Title:", party["title"])
+    signatory.apply(doc)
     return render.docx_bytes(doc)
 
 
@@ -431,6 +434,7 @@ def fill_nda(template: bytes, ctx: dict[str, Any], notes: str | None) -> bytes:
             contact = _person(it.get("signatory_name"), it.get("notices_email")) or _contact_line(ctx["contacts"], "EXECUTIVE", "COMMERCIAL")
             if contact:
                 render.set_cell_text(row.cells[3], contact, bold=True)
+    signatory.apply(doc)
     return render.docx_bytes(doc)
 
 
@@ -465,4 +469,5 @@ def fill_referral(template: bytes, partner: dict[str, Any], today: str, code: st
         for label, key in (("Name:", "signatory_name"), ("Title:", "signatory_title"), ("Email:", "signatory_email")):
             if partner.get(key):
                 render.fill_blank(cell.paragraphs, label, str(partner[key]))
+    signatory.apply(doc)
     return render.docx_bytes(doc)

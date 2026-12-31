@@ -25,7 +25,7 @@ TENSORBAY = {
     "jurisdiction": "Delaware, USA",
     "registered_office": "8 The Green, Suite R, Dover, Delaware 19901",
     "principal_office": "7345 W Sand Lake Road, Suite 210, Orlando, Florida 32819",
-    "signatory": "Bruno da Cruz Ramos, Chief Operating Officer",
+    "signatory": "Mauricio Cesar de Carvalho, Chief Executive Officer",
     "email": "tensorbay@tensorbay.io",
 }
 

@@ -47,6 +47,7 @@ class Plan(BaseModel):
     suggestions: dict[str, dict[str, str]]
     appended_signature_page: bool = False
     placeholders: list[str] = []  # fields still blank in the document, e.g. "[address]"
+    stale_signatory: bool = False  # generated before the signatory change: generate it again
 
 
 class EnvelopeOut(BaseModel):

@@ -21,9 +21,11 @@ import re
 from dataclasses import dataclass, field
 
 import docx
-from docx.enum.text import WD_BREAK
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
+
+from neocloud.domains.documents import render
 
 ROLE_NUMBER = {"tensorbay": 1, "counterparty": 2, "escrow_agent": 3}
 ROLE_LABEL = {"tensorbay": "TensorBay", "counterparty": "Counterparty", "escrow_agent": "Escrow Agent"}
@@ -41,6 +43,7 @@ class Prepared:
     appended_signature_page: bool = False
     notes: list[str] = field(default_factory=list)
     placeholders: list[str] = field(default_factory=list)  # "[company form]" and the like, still blank in the text
+    stale_signatory: bool = False  # the text still names the previous TensorBay signatory (generated before the change)
 
 
 def _role_of(text: str) -> str | None:
@@ -133,9 +136,17 @@ def placeholders_in(document) -> list[str]:
     return list(seen)
 
 
-def prepare(data: bytes) -> Prepared:
+def _fill_signer_lines(cell, signer: dict[str, str]) -> None:
+    """The form leaves the other party's Name/Email lines blank: put in who signs (what the sender typed)."""
+    render.fill_blank(cell.paragraphs, "Name:", signer.get("name", "").strip()) if signer.get("name") else None
+    render.fill_blank(cell.paragraphs, "Email:", signer.get("email", "").strip()) if signer.get("email") else None
+
+
+def prepare(data: bytes, signers: dict[str, dict[str, str]] | None = None) -> Prepared:
     document = docx.Document(io.BytesIO(data))
     blank = placeholders_in(document)
+    stale = "Bruno da Cruz Ramos" in "\n".join(
+        [p.text for p in document.paragraphs] + [c.text for t in document.tables for r in t.rows for c in r.cells])
     blocks = _scan(document)
     appended = False
     if not blocks:
@@ -148,6 +159,8 @@ def prepare(data: bytes) -> Prepared:
         if role not in roles:
             roles.append(role)
         n = ROLE_NUMBER[role]
+        if signers and role != "tensorbay" and signers.get(role):
+            _fill_signer_lines(cell, signers[role])
         for par in cell.paragraphs:
             first_line = par.text.strip()
             if _SIGN_LINE.match(first_line):
@@ -164,9 +177,14 @@ def prepare(data: bytes) -> Prepared:
             footers.append(section.first_page_footer)
         for footer in footers:
             footer.is_linked_to_previous = False
-            par = footer.paragraphs[0] if footer.paragraphs else footer.add_paragraph()
+            # Its own centred line: the footer's own text sits left and right (page numbers), so anchors appended
+            # to it would push the second signer's initials off the edge of the page.
+            par = footer.paragraphs[0] if len(footer.paragraphs) == 1 and not footer.paragraphs[0].text.strip() else footer.add_paragraph()
+            par.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            par.paragraph_format.space_before = Pt(0)
+            par.paragraph_format.space_after = Pt(0)
             _hidden_run(par, anchors, first=False)
 
     out = io.BytesIO()
     document.save(out)
-    return Prepared(data=out.getvalue(), roles=roles, blocks=len(blocks), appended_signature_page=appended, placeholders=blank)
+    return Prepared(data=out.getvalue(), roles=roles, blocks=len(blocks), appended_signature_page=appended, placeholders=blank, stale_signatory=stale)

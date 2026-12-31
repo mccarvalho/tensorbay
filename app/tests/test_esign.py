@@ -123,6 +123,9 @@ class FakeDocuSign:
         self.signers_status = "sent"
         self.voided: list[str] = []
         self.resent: list[list[dict]] = []
+        self.dropped: list[tuple[str, list[str]]] = []
+        self.drafts_sent: list[str] = []
+        self.discarded: list[str] = []
         self.fail_with: str | None = None
 
     async def check(self) -> str:
@@ -142,6 +145,21 @@ class FakeDocuSign:
 
     async def download(self, envelope_id: str, which: str = "combined") -> bytes:
         return b"%PDF signed" if which == "combined" else b"%PDF certificate"
+
+    async def tab_list(self, envelope_id: str, recipient_id: str) -> dict:
+        # a 6-page document, signed on page 5: initials on every page, the signature on 5
+        return {"signHereTabs": [{"tabId": f"s{recipient_id}", "pageNumber": "5"}],
+                "initialHereTabs": [{"tabId": f"i{recipient_id}-{p}", "pageNumber": str(p)} for p in range(1, 7)],
+                "dateSignedTabs": [{"tabId": f"d{recipient_id}", "pageNumber": "5"}]}
+
+    async def delete_initials(self, envelope_id: str, recipient_id: str, tab_ids: list[str]) -> None:
+        self.dropped.append((recipient_id, tab_ids))
+
+    async def send_draft(self, envelope_id: str) -> None:
+        self.drafts_sent.append(envelope_id)
+
+    async def discard(self, envelope_id: str) -> None:
+        self.discarded.append(envelope_id)
 
     async def tabs(self, envelope_id: str) -> list[dict]:
         return [{"recipientId": "1", "name": "M", "tabs": {"signHereTabs": [{"pageNumber": 5}], "initialHereTabs": [{"pageNumber": 1}, {"pageNumber": 2}]}}]
@@ -212,6 +230,8 @@ async def test_send_follow_and_file_the_signed_copy(client, session, esign) -> N
     assert r.status_code == 201, r.text
     env = r.json()
     assert env["status"] == "SENT" and env["envelope_id"] == "env-1" and [s["role"] for s in env["signers"]] == ["tensorbay", "counterparty"]
+    assert fake.sent[0]["status"] == "created" and fake.drafts_sent == ["env-1"]  # built as a draft, then sent
+    assert fake.dropped == [("1", ["i1-5"]), ("2", ["i2-5"])]  # no initials on the page with the signature
     body = fake.sent[0]
     assert body["emailSubject"] == "Please sign: MSA - Acme Inc" and len(body["recipients"]["signers"]) == 2
     assert "/in1/" in _xml(store[f"documents/esign/{env['id']}/MSA - Acme.docx"])  # the copy sent is the prepared one
@@ -313,3 +333,40 @@ def test_a_party_is_told_by_its_heading_not_by_the_email_or_name_filled_in_below
     d.save(buf)
     p = prepare.prepare(buf.getvalue())
     assert p.roles == ["tensorbay", "counterparty"]
+
+
+def test_footer_anchors_get_their_own_centred_line_and_the_signers_fill_the_blank_lines() -> None:
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+    d = docx.Document()
+    d.sections[0].footer.paragraphs[0].text = "TensorBay Technology, LLC\tPage 1"
+    t = d.add_table(rows=1, cols=2)
+    _cell(t.rows[0].cells[0], ["TENSORBAY TECHNOLOGY, LLC", "Signature:  ______", "Name:  Mauricio", "Email:  mcarvalho@tensorbay.io"])
+    _cell(t.rows[0].cells[1], ["[E2E] CUSTOMER", "Signature:  ______", "Name:  ________", "Title:  ________", "Email:  ________"])
+    buf = io.BytesIO()
+    d.save(buf)
+    p = prepare.prepare(buf.getvalue(), {"counterparty": {"name": "Ann Customer", "email": "ann@customer.io"}})
+    re = docx.Document(io.BytesIO(p.data))
+    footer = re.sections[0].footer
+    assert footer.paragraphs[0].text == "TensorBay Technology, LLC\tPage 1"  # untouched
+    anchors = footer.paragraphs[-1]
+    assert anchors.text.strip() == "/in1/   /in2/" and anchors.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    cells = "\n".join(c.text for c in re.tables[0].rows[0].cells)
+    assert "Name: Ann Customer" in cells and "Email: ann@customer.io" in cells and "Title:  ________" in cells
+    assert "Name:  Mauricio" in cells  # TensorBay's own block is not touched here
+    old = docx.Document()
+    old.add_paragraph("Name: Bruno da Cruz Ramos")
+    b = io.BytesIO()
+    old.save(b)
+    assert prepare.prepare(b.getvalue()).stale_signatory is True
+
+
+async def test_check_reviews_a_document_without_sending_it(client, session, esign) -> None:
+    fake, store = esign
+    await _connect(client)
+    doc_id, _ = await _document(client, session, store)
+    r = await client.post(f"{V1}/esign/documents/{doc_id}/check")
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["roles"] == ["tensorbay", "counterparty"] and out["signature_pages"] == [5] and out["pages"] == 6
+    assert out["issues"] == [] and fake.discarded == ["env-1"] and fake.drafts_sent == []  # a draft, thrown away

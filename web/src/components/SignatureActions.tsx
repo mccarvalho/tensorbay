@@ -13,7 +13,7 @@ interface Envelope {
   sent_at: string | null; completed_at: string | null; declined_reason: string | null; has_signed_copy: boolean;
   drive_url: string | null; drive_error: string | null; error: string | null; created_at: string;
 }
-interface Plan { roles: string[]; suggestions: Record<string, { name: string; email: string }>; appended_signature_page: boolean; placeholders: string[] }
+interface Plan { roles: string[]; suggestions: Record<string, { name: string; email: string }>; appended_signature_page: boolean; placeholders: string[]; stale_signatory: boolean }
 interface EsignStatus { ready: boolean; configured: boolean }
 
 const ROLE_LABEL: Record<string, string> = { tensorbay: 'TensorBay', counterparty: 'Other party', escrow_agent: 'Escrow agent' };
@@ -129,6 +129,11 @@ function SendModal({ source, onClose, onSent }: { source: Source; onClose: () =>
             One envelope for this document. Everybody can sign in any order, and each signer initials every page.
             {plan.data?.appended_signature_page && ' This document has no signature block, so a signature page is added at the end of the copy sent.'}
           </p>
+          {plan.data?.stale_signatory && (
+            <p className="rounded-xl bg-flamingo/10 p-3 text-sm text-flamingo" data-testid="esign-stale">
+              This document still names the previous TensorBay signatory. Generate it again before sending.
+            </p>
+          )}
           {(plan.data?.placeholders.length ?? 0) > 0 && (
             <p className="rounded-xl bg-warning/10 p-3 text-sm text-warning" data-testid="esign-blanks">
               Still blank in the document: {plan.data!.placeholders.join(', ')}. Fill them in (for example the partner or customer details) before sending, or send it as it is.

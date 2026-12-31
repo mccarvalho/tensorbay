@@ -98,7 +98,7 @@ async def document_plan(session: AsyncSession, settings: Settings, doc) -> dict[
         if data.get("signatory_email"):
             suggestions["counterparty"] = {"name": data.get("signatory_name") or "", "email": data["signatory_email"]}
     return {"roles": prepared.roles, "suggestions": suggestions, "appended_signature_page": prepared.appended_signature_page,
-            "placeholders": prepared.placeholders}
+            "placeholders": prepared.placeholders, "stale_signatory": prepared.stale_signatory}
 
 
 # --------------------------------------------------------------------------- #
@@ -112,8 +112,8 @@ async def send(
     session: AsyncSession, settings: Settings, client, conn: EsignConnection, *, source_type: str, source_id: str, title: str,
     file_name: str, docx: bytes, signers: list[dict[str, str]], customer_id: str | None, opportunity_id: str | None, actor: str,
 ) -> SignatureEnvelope:
-    prepared = prepare.prepare(docx)
     by_role = {s["role"]: s for s in signers}
+    prepared = prepare.prepare(docx, by_role)
     missing = [r for r in prepared.roles if r not in by_role or not by_role[r].get("name", "").strip() or not _valid_email(by_role[r].get("email", ""))]
     if missing:
         raise EsignError("Name and a valid email are needed for: " + ", ".join(prepare.ROLE_LABEL[r] for r in missing) + ".")
@@ -138,17 +138,78 @@ async def send(
         raise EsignError("Could not store the copy to send. Try again; if it persists, ask an administrator to check the documents bucket.") from exc
     url = f"{settings.app_base_url.rstrip('/')}/v1/public/esign/webhook/{row.id}?t={token}"
     body = docusign.build_envelope(
-        subject=f"Please sign: {title}", file_name=file_name, docx=prepared.data, signers=chosen, webhook_url=url,
+        subject=f"Please sign: {title}", file_name=file_name, docx=prepared.data, signers=chosen, webhook_url=url, status="created",
         message=f"{conn.signer_name} at TensorBay sent you \"{title}\" to sign. Please review it and sign electronically.")
+    envelope_id: str | None = None
     try:
-        row.envelope_id = await client.create_envelope(body)
+        envelope_id = await client.create_envelope(body)  # a draft first: initials are not needed where the signature is
+        await drop_initials_on_signature_pages(client, envelope_id, [str(docusign.ROLE_NUMBER[s.role]) for s in chosen])
+        await client.send_draft(envelope_id)
+        row.envelope_id = envelope_id
     except docusign.DocuSignError as exc:
         row.status, row.error = EnvelopeStatus.FAILED, str(exc)
         await session.flush()
+        if envelope_id:
+            try:
+                await client.discard(envelope_id)
+            except docusign.DocuSignError:
+                pass
         raise EsignError(str(exc)) from exc
     row.sent_at = datetime.now(timezone.utc)
     await session.flush()
     return row
+
+
+async def drop_initials_on_signature_pages(client, envelope_id: str, recipient_ids: list[str]) -> dict[str, list[int]]:
+    """Initials are asked on every page except the ones with a signature (the signature is enough there).
+    Returns the pages that carry a signature and the pages initials were removed from."""
+    tabs = {rid: await client.tab_list(envelope_id, rid) for rid in recipient_ids}
+    signature_pages = {int(t["pageNumber"]) for per in tabs.values() for t in per.get("signHereTabs", [])}
+    removed: set[int] = set()
+    for rid, per in tabs.items():
+        gone = [t for t in per.get("initialHereTabs", []) if int(t["pageNumber"]) in signature_pages]
+        await client.delete_initials(envelope_id, rid, [t["tabId"] for t in gone])
+        removed |= {int(t["pageNumber"]) for t in gone}
+    return {"signature_pages": sorted(signature_pages), "initials_removed_on": sorted(removed)}
+
+
+async def check(client, conn: EsignConnection, docx: bytes) -> dict[str, Any]:
+    """Review how a document would go out, without sending anything: a draft envelope in DocuSign is created,
+    read and thrown away. Tells which pages carry signatures and initials, and what looks wrong."""
+    prepared = prepare.prepare(docx)
+    signers = [docusign.Signer(r, conn.signer_name if r == "tensorbay" else f"Check {r}",
+                               conn.signer_email if r == "tensorbay" else f"check-{r}@example.com") for r in prepared.roles]
+    body = docusign.build_envelope(subject="Check", message="", file_name="check.docx", docx=prepared.data, signers=signers,
+                                   webhook_url="https://example.com/none", status="created")
+    envelope_id = await client.create_envelope(body)
+    try:
+        per = {str(docusign.ROLE_NUMBER[s.role]): await client.tab_list(envelope_id, str(docusign.ROLE_NUMBER[s.role])) for s in signers}
+    finally:
+        try:
+            await client.discard(envelope_id)
+        except docusign.DocuSignError:
+            pass
+    pages = lambda kind: {rid: sorted({int(t["pageNumber"]) for t in tabs.get(kind, [])}) for rid, tabs in per.items()}  # noqa: E731
+    sign, initials, dates = pages("signHereTabs"), pages("initialHereTabs"), pages("dateSignedTabs")
+    signature_pages = sorted({p for v in sign.values() for p in v})
+    last_page = max([p for v in initials.values() for p in v] + signature_pages + [0])
+    issues: list[str] = []
+    if any(not v for v in sign.values()):
+        issues.append("A signer has no signature field: the signature block was not found in the document.")
+    if any(not v for v in initials.values()):
+        issues.append("A signer has no initials fields.")
+    for rid, v in initials.items():
+        missing = [p for p in range(1, last_page + 1) if p not in v and p not in signature_pages]
+        if missing:
+            issues.append(f"Signer {rid} has no initials on pages {missing}.")
+    if prepared.placeholders:
+        issues.append("Fields still blank: " + ", ".join(prepared.placeholders))
+    if prepared.stale_signatory:
+        issues.append("The text still names the previous TensorBay signatory: generate the document again.")
+    return {"roles": prepared.roles, "blocks": prepared.blocks, "appended_signature_page": prepared.appended_signature_page,
+            "pages": last_page, "signature_pages": signature_pages, "sign_here": sign, "date_signed": dates,
+            "initials_before_removal": initials, "placeholders": prepared.placeholders, "stale_signatory": prepared.stale_signatory,
+            "issues": issues}
 
 
 # --------------------------------------------------------------------------- #

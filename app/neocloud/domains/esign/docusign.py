@@ -50,17 +50,18 @@ def _tabs(role: str) -> dict:
         "signHereTabs": [{**common, "anchorString": f"/sn{n}/", "anchorXOffset": "70", "anchorYOffset": "12", "scaleValue": "0.7"}],
         "dateSignedTabs": [{**common, "anchorString": f"/dt{n}/", "anchorXOffset": "60", "anchorYOffset": "1"}],
         # Initials at the foot of every page, side by side: the anchors are in each page's footer.
-        "initialHereTabs": [{**common, "anchorString": f"/in{n}/", "anchorXOffset": str(10 + 62 * (n - 1)), "anchorYOffset": "4",
+        "initialHereTabs": [{**common, "anchorString": f"/in{n}/", "anchorXOffset": str(-62 + 62 * (n - 1)), "anchorYOffset": "8",
                              "scaleValue": "0.6"}],
     }
 
 
-def build_envelope(*, subject: str, message: str, file_name: str, docx: bytes, signers: list[Signer], webhook_url: str) -> dict:
-    """The envelope request: one DOCX, every signer at once (no signing order)."""
+def build_envelope(*, subject: str, message: str, file_name: str, docx: bytes, signers: list[Signer], webhook_url: str,
+                   status: str = "sent") -> dict:
+    """The envelope request: one DOCX, every signer at once (no signing order). ``status="created"`` keeps it a draft."""
     return {
         "emailSubject": subject[:100],
         "emailBlurb": message,
-        "status": "sent",
+        "status": status,
         "documents": [{"documentBase64": base64.b64encode(docx).decode(), "name": file_name, "fileExtension": "docx", "documentId": "1"}],
         "recipients": {"signers": [
             {"recipientId": str(ROLE_NUMBER[s.role]), "routingOrder": "1", "name": s.name, "email": s.email, "tabs": _tabs(s.role)}
@@ -132,6 +133,22 @@ class DocuSign:
     async def create_envelope(self, body: dict) -> str:
         r = await self._call("POST", "/envelopes", json=body)
         return r.json()["envelopeId"]
+
+    async def tab_list(self, envelope_id: str, recipient_id: str) -> dict[str, list[dict]]:
+        """One signer's fields with their ids and pages: ``{"initialHereTabs": [{"tabId", "pageNumber"}], ...}``."""
+        return (await self._call("GET", f"/envelopes/{envelope_id}/recipients/{recipient_id}/tabs")).json()
+
+    async def delete_initials(self, envelope_id: str, recipient_id: str, tab_ids: list[str]) -> None:
+        if tab_ids:
+            await self._call("DELETE", f"/envelopes/{envelope_id}/recipients/{recipient_id}/tabs",
+                             json={"initialHereTabs": [{"tabId": t} for t in tab_ids]})
+
+    async def send_draft(self, envelope_id: str) -> None:
+        await self._call("PUT", f"/envelopes/{envelope_id}", json={"status": "sent"})
+
+    async def discard(self, envelope_id: str) -> None:
+        """Throw a draft away (it goes to the account's recycle bin)."""
+        await self._call("PUT", "/folders/recyclebin", json={"envelopeIds": [envelope_id]})
 
     async def get_envelope(self, envelope_id: str) -> dict:
         """The envelope with its signers: ``{"status", "declinedReason"?, "signers": [{"recipientId", "status", "signedDateTime"}]}``."""

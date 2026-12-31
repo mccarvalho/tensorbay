@@ -138,17 +138,40 @@ async def _document(session: AsyncSession, document_id: str) -> GeneratedDocumen
 
 
 async def _plan(conn: EsignConnection | None, roles: list[str], suggestions: dict[str, dict[str, str]], appended: bool,
-                placeholders: list[str] | None = None) -> Plan:
+                placeholders: list[str] | None = None, stale: bool = False) -> Plan:
     if conn is not None:
         suggestions = {**suggestions, "tensorbay": {"name": conn.signer_name, "email": conn.signer_email}}
-    return Plan(roles=roles, suggestions=suggestions, appended_signature_page=appended, placeholders=placeholders or [])
+    return Plan(roles=roles, suggestions=suggestions, appended_signature_page=appended, placeholders=placeholders or [], stale_signatory=stale)
 
 
 @router.get("/documents/{document_id}/plan", response_model=Plan)
 async def document_plan(document_id: str, session: Session, settings: Cfg, _user: Sender) -> Plan:
     doc = await _document(session, document_id)
     plan = await service.document_plan(session, settings, doc)
-    return await _plan(await service.get_connection(session), plan["roles"], plan["suggestions"], plan["appended_signature_page"], plan["placeholders"])
+    return await _plan(await service.get_connection(session), plan["roles"], plan["suggestions"], plan["appended_signature_page"], plan["placeholders"], plan["stale_signatory"])
+
+
+@router.post("/documents/{document_id}/check")
+async def check_document(document_id: str, session: Session, settings: Cfg, _user: Admin) -> dict:
+    """Review how this document would go out for signature (nothing is sent): pages with signatures and initials, blanks."""
+    doc = await _document(session, document_id)
+    conn, client = await _ready(session, settings)
+    try:
+        return await service.check(client, conn, await service.get_object(settings, doc.docx_s3_key))
+    except docusign.DocuSignError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+
+
+@router.post("/referrals/{rep_id}/check")
+async def check_referral(rep_id: str, session: Session, settings: Cfg, _user: Admin) -> dict:
+    from neocloud.domains.sales.router import _referral_docx
+
+    rep = await _referral(session, rep_id)
+    conn, client = await _ready(session, settings)
+    try:
+        return await service.check(client, conn, _referral_docx(rep)[0])
+    except docusign.DocuSignError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
 
 
 @router.post("/documents/{document_id}/send", response_model=EnvelopeOut, status_code=status.HTTP_201_CREATED)
@@ -189,7 +212,7 @@ async def referral_plan(rep_id: str, session: Session, _user: Sender) -> Plan:
     prepared = prepare.prepare(data)
     email = rep.signatory_email or rep.email or ""
     suggestions = {"counterparty": {"name": rep.signatory_name or "", "email": email}} if email else {}
-    return await _plan(await service.get_connection(session), prepared.roles, suggestions, prepared.appended_signature_page, prepared.placeholders)
+    return await _plan(await service.get_connection(session), prepared.roles, suggestions, prepared.appended_signature_page, prepared.placeholders, prepared.stale_signatory)
 
 
 @router.post("/referrals/{rep_id}/send", response_model=EnvelopeOut, status_code=status.HTTP_201_CREATED)

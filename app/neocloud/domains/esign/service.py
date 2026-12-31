@@ -97,7 +97,8 @@ async def document_plan(session: AsyncSession, settings: Settings, doc) -> dict[
         data = (intake.data or {}) if intake else {}
         if data.get("signatory_email"):
             suggestions["counterparty"] = {"name": data.get("signatory_name") or "", "email": data["signatory_email"]}
-    return {"roles": prepared.roles, "suggestions": suggestions, "appended_signature_page": prepared.appended_signature_page}
+    return {"roles": prepared.roles, "suggestions": suggestions, "appended_signature_page": prepared.appended_signature_page,
+            "placeholders": prepared.placeholders}
 
 
 # --------------------------------------------------------------------------- #

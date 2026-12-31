@@ -20,7 +20,10 @@ _SIGN_LINE = re.compile(r"(^|\n)\s*(Signature|By)\s*:", re.I)
 def apply(doc) -> None:  # noqa: ANN001
     """Name and title wherever the old signatory is printed; the email only on TensorBay's own signature block
     (crm@tensorbay.io elsewhere, e.g. where the Registration is received, stays)."""
-    render.replace_everywhere(doc, [(_OLD_NAME, NAME), (_OLD_TITLE, TITLE)])
+    for par in render._all_paragraphs(doc):  # noqa: SLF001
+        for old, new in ((_OLD_NAME, NAME), (_OLD_TITLE, TITLE)):
+            while old in par.text and render.replace_in_paragraph(par, old, new, bold=False):
+                pass
     for table in doc.tables:
         for row in table.rows:
             for cell in row.cells:
@@ -30,4 +33,4 @@ def apply(doc) -> None:  # noqa: ANN001
                 for par in cell.paragraphs:  # one line per paragraph, or several lines in one (line breaks)
                     for old in _OLD_EMAILS:
                         if re.search(r"(^|\n)\s*Email\s*:\s*" + re.escape(old), par.text, re.I):
-                            render.replace_in_paragraph(par, old, EMAIL)
+                            render.replace_in_paragraph(par, old, EMAIL, bold=False)

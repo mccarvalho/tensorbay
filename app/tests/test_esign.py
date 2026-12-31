@@ -292,3 +292,13 @@ async def test_only_administrators_manage_the_connection(client, esign) -> None:
     assert (await client.get(f"{V1}/esign/connection")).json()["has_key"] is True
     assert (await client.delete(f"{V1}/esign/connection")).status_code == 204
     assert (await client.get(f"{V1}/esign/connection")).json()["configured"] is False
+
+
+def test_blank_fields_are_reported_and_the_signature_stamp_sits_below_the_party_name() -> None:
+    d = docx.Document()
+    d.add_paragraph("Partner [company form] at [address] signs; see [address] again.")
+    buf = io.BytesIO()
+    d.save(buf)
+    assert prepare.prepare(buf.getvalue()).placeholders == ["[company form]", "[address]"]
+    tab = docusign._tabs("tensorbay")["signHereTabs"][0]
+    assert int(tab["anchorYOffset"]) > 0 and tab["scaleValue"] == "0.8"

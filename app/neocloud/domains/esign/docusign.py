@@ -47,7 +47,7 @@ def _tabs(role: str) -> dict:
     n = ROLE_NUMBER[role]
     common = {"anchorUnits": "pixels", "anchorIgnoreIfNotPresent": "true", "anchorCaseSensitive": "true"}
     return {
-        "signHereTabs": [{**common, "anchorString": f"/sn{n}/", "anchorXOffset": "70", "anchorYOffset": "-6"}],
+        "signHereTabs": [{**common, "anchorString": f"/sn{n}/", "anchorXOffset": "70", "anchorYOffset": "14", "scaleValue": "0.8"}],
         "dateSignedTabs": [{**common, "anchorString": f"/dt{n}/", "anchorXOffset": "60", "anchorYOffset": "-3"}],
         # Initials at the foot of every page, side by side: the anchors are in each page's footer.
         "initialHereTabs": [{**common, "anchorString": f"/in{n}/", "anchorXOffset": str(10 + 62 * (n - 1)), "anchorYOffset": "-4",

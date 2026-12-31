@@ -40,6 +40,7 @@ class Prepared:
     blocks: int = 0
     appended_signature_page: bool = False
     notes: list[str] = field(default_factory=list)
+    placeholders: list[str] = field(default_factory=list)  # "[company form]" and the like, still blank in the text
 
 
 def _role_of(text: str) -> str | None:
@@ -106,8 +107,23 @@ def _append_signature_page(document) -> None:
             cell.add_paragraph(line)
 
 
+_PLACEHOLDER = re.compile(r"\[[^\]\n]{1,60}\]")
+
+
+def placeholders_in(document) -> list[str]:
+    """Bracketed fields nobody filled in (``[address]``): worth a look before sending."""
+    texts = [p.text for p in document.paragraphs]
+    texts += [c.text for t in document.tables for r in t.rows for c in r.cells]
+    seen: dict[str, None] = {}
+    for text in texts:
+        for m in _PLACEHOLDER.findall(text):
+            seen.setdefault(m, None)
+    return list(seen)
+
+
 def prepare(data: bytes) -> Prepared:
     document = docx.Document(io.BytesIO(data))
+    blank = placeholders_in(document)
     blocks = _scan(document)
     appended = False
     if not blocks:
@@ -141,4 +157,4 @@ def prepare(data: bytes) -> Prepared:
 
     out = io.BytesIO()
     document.save(out)
-    return Prepared(data=out.getvalue(), roles=roles, blocks=len(blocks), appended_signature_page=appended)
+    return Prepared(data=out.getvalue(), roles=roles, blocks=len(blocks), appended_signature_page=appended, placeholders=blank)

@@ -46,6 +46,7 @@ class Plan(BaseModel):
     roles: list[str]
     suggestions: dict[str, dict[str, str]]
     appended_signature_page: bool = False
+    placeholders: list[str] = []  # fields still blank in the document, e.g. "[address]"
 
 
 class EnvelopeOut(BaseModel):

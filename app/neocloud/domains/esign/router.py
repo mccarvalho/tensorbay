@@ -137,17 +137,18 @@ async def _document(session: AsyncSession, document_id: str) -> GeneratedDocumen
     return doc
 
 
-async def _plan(conn: EsignConnection | None, roles: list[str], suggestions: dict[str, dict[str, str]], appended: bool) -> Plan:
+async def _plan(conn: EsignConnection | None, roles: list[str], suggestions: dict[str, dict[str, str]], appended: bool,
+                placeholders: list[str] | None = None) -> Plan:
     if conn is not None:
         suggestions = {**suggestions, "tensorbay": {"name": conn.signer_name, "email": conn.signer_email}}
-    return Plan(roles=roles, suggestions=suggestions, appended_signature_page=appended)
+    return Plan(roles=roles, suggestions=suggestions, appended_signature_page=appended, placeholders=placeholders or [])
 
 
 @router.get("/documents/{document_id}/plan", response_model=Plan)
 async def document_plan(document_id: str, session: Session, settings: Cfg, _user: Sender) -> Plan:
     doc = await _document(session, document_id)
     plan = await service.document_plan(session, settings, doc)
-    return await _plan(await service.get_connection(session), plan["roles"], plan["suggestions"], plan["appended_signature_page"])
+    return await _plan(await service.get_connection(session), plan["roles"], plan["suggestions"], plan["appended_signature_page"], plan["placeholders"])
 
 
 @router.post("/documents/{document_id}/send", response_model=EnvelopeOut, status_code=status.HTTP_201_CREATED)
@@ -188,7 +189,7 @@ async def referral_plan(rep_id: str, session: Session, _user: Sender) -> Plan:
     prepared = prepare.prepare(data)
     email = rep.signatory_email or rep.email or ""
     suggestions = {"counterparty": {"name": rep.signatory_name or "", "email": email}} if email else {}
-    return await _plan(await service.get_connection(session), prepared.roles, suggestions, prepared.appended_signature_page)
+    return await _plan(await service.get_connection(session), prepared.roles, suggestions, prepared.appended_signature_page, prepared.placeholders)
 
 
 @router.post("/referrals/{rep_id}/send", response_model=EnvelopeOut, status_code=status.HTTP_201_CREATED)

@@ -175,3 +175,14 @@ def _all_text_doc(d) -> str:
             for c in r.cells:
                 out.append(c.text)
     return "\n".join(out)
+
+
+def test_replaced_signatory_text_is_not_set_in_bold():
+    from neocloud.domains.documents import signatory
+
+    d = docx.Document()
+    par = d.add_paragraph()
+    par.add_run("Title: Chief Operating Officer")
+    signatory.apply(d)
+    assert d.paragraphs[0].text == "Title: Chief Executive Officer"
+    assert not any(r.bold for r in d.paragraphs[0].runs)

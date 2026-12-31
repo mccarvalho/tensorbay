@@ -214,7 +214,7 @@ async def test_send_follow_and_file_the_signed_copy(client, session, esign) -> N
     assert env["status"] == "SENT" and env["envelope_id"] == "env-1" and [s["role"] for s in env["signers"]] == ["tensorbay", "counterparty"]
     body = fake.sent[0]
     assert body["emailSubject"] == "Please sign: MSA - Acme Inc" and len(body["recipients"]["signers"]) == 2
-    assert "/in1/" in _xml(store[f"esign/{env['id']}/MSA - Acme.docx"])  # the copy sent is the prepared one
+    assert "/in1/" in _xml(store[f"documents/esign/{env['id']}/MSA - Acme.docx"])  # the copy sent is the prepared one
     # Not twice while it is out.
     assert (await client.post(f"{V1}/esign/documents/{doc_id}/send", json={"signers": signers})).status_code == 409
     # One signer signs.

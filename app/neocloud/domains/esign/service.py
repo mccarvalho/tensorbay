@@ -129,8 +129,12 @@ async def send(
         created_by=actor, updated_by=actor)
     session.add(row)
     await session.flush()
-    row.sent_s3_key = f"esign/{row.id}/{file_name}"
-    await put_object(settings, row.sent_s3_key, prepared.data, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    row.sent_s3_key = f"documents/esign/{row.id}/{file_name}"
+    try:
+        await put_object(settings, row.sent_s3_key, prepared.data, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    except Exception as exc:  # noqa: BLE001 - storage problem: say so instead of a bare server error
+        logger.error("esign_store_failed", error=str(exc))
+        raise EsignError("Could not store the copy to send. Try again; if it persists, ask an administrator to check the documents bucket.") from exc
     url = f"{settings.app_base_url.rstrip('/')}/v1/public/esign/webhook/{row.id}?t={token}"
     body = docusign.build_envelope(
         subject=f"Please sign: {title}", file_name=file_name, docx=prepared.data, signers=chosen, webhook_url=url,
@@ -185,11 +189,11 @@ async def complete(session: AsyncSession, settings: Settings, client, row: Signa
     row.completed_at = datetime.now(timezone.utc)
     pdf = await client.download(row.envelope_id, "combined")
     stem = re.sub(r"\.docx$", "", row.file_name, flags=re.I)
-    row.signed_s3_key = f"esign/{row.id}/{stem} (signed).pdf"
+    row.signed_s3_key = f"documents/esign/{row.id}/{stem} (signed).pdf"
     await put_object(settings, row.signed_s3_key, pdf, PDF)
     try:
         cert = await client.download(row.envelope_id, "certificate")
-        row.certificate_s3_key = f"esign/{row.id}/{stem} (certificate).pdf"
+        row.certificate_s3_key = f"documents/esign/{row.id}/{stem} (certificate).pdf"
         await put_object(settings, row.certificate_s3_key, cert, PDF)
     except Exception as exc:  # noqa: BLE001 - the signed copy is what matters
         logger.warning("esign_certificate_failed", error=str(exc))

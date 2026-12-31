@@ -240,6 +240,18 @@ async def run_referral_sweep(session: AsyncSession, settings: Settings) -> None:
             logger.warning("referral_sweep_mail_failed", error=str(exc))
 
 
+async def run_esign_refresh(session: AsyncSession, settings: Settings) -> None:
+    """Safety net next to the DocuSign webhook: look at every envelope still waiting for signatures."""
+    from neocloud.domains.esign import service as esign_service
+
+    try:
+        await esign_service.refresh_open(session, settings)
+        await session.commit()
+    except Exception as exc:  # noqa: BLE001 - never stops the mail loop
+        logger.warning("esign_refresh_failed", error=str(exc))
+        await session.rollback()
+
+
 async def run_forever(settings: Settings) -> None:
     """Background loop started with the API. A Postgres advisory lock means only
     one ECS task runs a cycle at a time; duplicates are harmless anyway because
@@ -262,6 +274,7 @@ async def run_forever(settings: Settings) -> None:
                     try:
                         await run_sync_once(session, settings)
                         await run_referral_sweep(session, settings)
+                        await run_esign_refresh(session, settings)
                     finally:
                         if session.bind.dialect.name == "postgresql":
                             await session.execute(text("SELECT pg_advisory_unlock(727401)"))

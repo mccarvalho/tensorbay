@@ -235,3 +235,17 @@ could authenticate).
   ACM cert + HTTPS listener and a custom domain. The frontend is already HTTPS via
   CloudFront.
 - CRM/ERP/e-sign integrations remain future Secrets Manager placeholders, as planned.
+
+## Referral Agreement (official template) and Registration (Schedule A)
+
+- `REFERRAL.docx` in the KB is the "Official Template" (3% Introduction / 5% Full Support, 24 months, Registration at crm@tensorbay.io); the flat-3% v2 is archived as `kb/archive/REFERRAL_v2_flat3.docx`.
+- A partner Registration (`leads.referral_registration`, `referral_reg_status`) follows the contract: complete -> ten business days (US federal holidays) -> accept / decline / ask for more information; silence = deemed accepted at 3%; protection 24 months. The check runs in the email loop (`run_referral_sweep`).
+- Who made the indication: `leads.referral_person_*`, `referral_contacts` (people at the partner, confirmed by a manager when only the domain matched); copied to the opportunity with the confirmed tier.
+
+## E-signature (DocuSign)
+
+- Connection in Admin (`esign_connections`: integration key, user, account, RSA key encrypted like the Gmail tokens, who signs for TensorBay). Sandbox = `demo`, production = `production` (DocuSign go-live review needed before production).
+- One envelope per document (`signature_envelopes`), signers in parallel. `esign/prepare.py` reads each DOCX at send time: finds the signature blocks (two-column forms, three-party escrow, NDA, appended signature page when there is none) and adds invisible anchors `/sn<N>/` (signature), `/dt<N>/` (date) and `/in<N>/` in every footer (initials on every page). N = 1 TensorBay, 2 other party, 3 escrow agent. Stored templates and documents are not changed.
+- Status: each envelope carries its own private webhook (`/v1/public/esign/webhook/<id>?t=<token>`); the CRM re-reads the envelope from DocuSign (the request body is never trusted). `refresh_open` in the email loop is the safety net. On completion: signed PDF + certificate in S3, signed copy in Drive next to the document (`Referrals/<partner>/` for agreements), a note on the customer timeline.
+- Not yet verified against DocuSign itself (no account connected): anchor placement of the initials/signature tabs must be checked in the sandbox with a real envelope.
+

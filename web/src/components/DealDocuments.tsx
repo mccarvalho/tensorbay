@@ -8,6 +8,7 @@ import { config } from '../config';
 import { hasPermission } from '../permissions';
 import { useToast, errMessage } from './toast';
 import { Badge, EmptyState, ErrorState, Spinner, type BadgeTone } from './ui';
+import SignatureActions from './SignatureActions';
 import { fmtDateTime } from '../dates';
 
 type DealDocType =
@@ -160,6 +161,7 @@ export default function DealDocuments({ opportunityId }: { opportunityId: string
                     <button type="button" className="btn-ghost px-2 py-0.5 text-xs" disabled={act.isPending}
                       onClick={() => act.mutate({ id: d.id, action: 'save-to-drive' })}>Save to Drive</button>
                   )}
+                  {d.status !== 'GENERATING' && d.status !== 'FAILED' && <SignatureActions source={{ type: 'document', id: d.id }} />}
                   {canApprove && d.status === 'GENERATED' && (
                     <>
                       <button type="button" className="btn-ghost px-2 py-0.5 text-xs" onClick={() => act.mutate({ id: d.id, action: 'approve' })}>Approve</button>

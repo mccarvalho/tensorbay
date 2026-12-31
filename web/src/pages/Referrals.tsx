@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { hasPermission } from '../permissions';
 import { useToast, errMessage } from '../components/toast';
+import SignatureActions from '../components/SignatureActions';
 import { Badge, DataTable, EmptyState, ErrorState, Modal, SectionHeader, Spinner, type Column } from '../components/ui';
 
 interface Referral {
@@ -45,6 +46,7 @@ export default function Referrals() {
     { key: 'a', header: '', className: 'text-right', render: (r) => (
       <span className="flex justify-end gap-2">
         {canDoc && <button type="button" className="btn-ghost px-2.5 py-1 text-xs" data-testid={`agreement-${r.id}`} disabled={agreement.isPending} onClick={() => agreement.mutate(r)}>{agreement.isPending ? 'Saving…' : 'Agreement → Drive'}</button>}
+        {canDoc && <SignatureActions source={{ type: 'referral', id: r.id }} compact />}
         {canWrite && <button type="button" className="btn-ghost px-2.5 py-1 text-xs" data-testid={`edit-${r.id}`} onClick={() => setEditing(r)}>Edit</button>}
       </span>) },
   ];

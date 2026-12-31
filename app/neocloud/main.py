@@ -65,6 +65,8 @@ def _register_routers(app: FastAPI, prefix: str) -> None:
     from neocloud.domains.drive.router import router as drive_router
     from neocloud.domains.economics.router import router as economics_router
     from neocloud.domains.emailsync.router import router as emailsync_router
+    from neocloud.domains.esign.router import public_router as esign_public_router
+    from neocloud.domains.esign.router import router as esign_router
     from neocloud.domains.intake.router import public_router as intake_public_router
     from neocloud.domains.intake.router import router as intake_router
     from neocloud.domains.inventory.router import router as inventory_router
@@ -93,6 +95,8 @@ def _register_routers(app: FastAPI, prefix: str) -> None:
         economics_router,
         leads_router,
         emailsync_router,
+        esign_router,
+        esign_public_router,
         drive_router,
         intake_router,
         intake_public_router,

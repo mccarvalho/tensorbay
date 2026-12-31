@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import DriveStorage from './DriveStorage';
+import EsignSettings from './EsignSettings';
 import {
   SectionHeader,
   Spinner,
@@ -188,6 +189,8 @@ export default function Admin() {
       )}
 
       <DriveStorage />
+
+      <EsignSettings />
 
       {inviteOpen && (
         <InviteModal

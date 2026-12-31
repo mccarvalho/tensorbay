@@ -301,7 +301,7 @@ def test_blank_fields_are_reported_and_the_signature_stamp_sits_below_the_party_
     d.save(buf)
     assert prepare.prepare(buf.getvalue()).placeholders == ["[company form]", "[address]"]
     tab = docusign._tabs("tensorbay")["signHereTabs"][0]
-    assert int(tab["anchorYOffset"]) > 0 and tab["scaleValue"] == "0.8"
+    assert int(tab["anchorYOffset"]) > 0 and tab["scaleValue"] == "0.7"
 
 
 def test_a_party_is_told_by_its_heading_not_by_the_email_or_name_filled_in_below() -> None:
